@@ -19,6 +19,8 @@ arguments (Input)
     params.statType string = "maxPermutationTest"
     params.nGrid = 9
     params.trialHalf string {mustBeMember(params.trialHalf, ["all","odd","even"])} = "all"  % repetitions used: all, or odd/even within each condition (split-half analyses)
+    params.keepOnsetsMs double = []      % optional explicit trial subset: onsets (ms, as stimOnFlipTimes) of the trials to use (e.g. low eye movement)
+    params.subsetTag string = ""         % cache-name tag, required with keepOnsetsMs (keeps the main caches untouched)
 end
 
 if params.inputParams,disp(params),return,end
@@ -30,6 +32,9 @@ filename = fullfile(filepath, name);
 
 halfTag = "";                                               % cache-name suffix: none for all repetitions
 if params.trialHalf ~= "all", halfTag = "-" + params.trialHalf; end   % "-odd" / "-even" for a split half
+assert(isempty(params.keepOnsetsMs) || strlength(params.subsetTag) > 0, 'CalculateReceptiveFields:subsetTag', ...
+    'keepOnsetsMs needs a subsetTag, so the subset gets its own cache.');   % never overwrite the all-trial cache with a subset
+if strlength(params.subsetTag) > 0, halfTag = halfTag + "-" + params.subsetTag; end   % e.g. "-eyeStill"
 cacheFile = char(sprintf("%s-Speed-%d%s.mat", filename, params.speed, halfTag));   % one cache per speed and half
 if isfile(cacheFile) && ~params.overwrite
     if nargout==1
@@ -327,6 +332,12 @@ switch params.trialHalf
     case "all",  inHalf = true(nT, 1);                            % every repetition
     case "odd",  inHalf = mod(posInGroup, 2) == 1;                % 1st, 3rd, ... repetition
     case "even", inHalf = mod(posInGroup, 2) == 0;                % 2nd, 4th, ... repetition
+end
+if ~isempty(params.keepOnsetsMs)                                  % explicit trial subset
+    keep = ismember(round(C(:, 1)), round(params.keepOnsetsMs));  % trials whose onset is listed (C(:,1) = onset, ms)
+    assert(nnz(keep) == numel(unique(round(params.keepOnsetsMs))), 'CalculateReceptiveFields:subsetMatch', ...
+        '%d of %d listed onsets match a trial of this speed.', nnz(keep), numel(unique(round(params.keepOnsetsMs))));   % every listed trial found
+    inHalf = inHalf & keep;                                       % use only the listed trials
 end
 assert(mod(nT, trialDivision) == 0, 'Trials (%d) are not a multiple of the repetitions per condition (%d).', nT, trialDivision);  % balanced design
 assert(params.trialHalf == "all" || trialDivision >= 2, 'A split half needs >= 2 repetitions per condition (have %d).', trialDivision);  % both halves non-empty
