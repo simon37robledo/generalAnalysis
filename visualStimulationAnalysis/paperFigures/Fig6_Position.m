@@ -6,11 +6,12 @@
 % gradient beyond what depth already shows", not as independent evidence.
 % Test (depthCorrTest): within-recording rank correlation between the coordinate and a measure;
 % p from the coordinate permuted within recordings; 95% CI from a hierarchical bootstrap
-% (animal -> recording -> unit). Benjamini-Hochberg over the 12 tests (3 axes x MB/SB x responsive/z).
+% (animal -> recording -> unit). Benjamini-Hochberg over all testable rows (3 axes x 5 stimuli x responsive/z/delta rate).
 % Also: supplementary comparison of atlas depth with the manipulator (coor_Z) depth per recording.
 
 d = figureDesign();                                               % shared design
 paperFigPrefix('fig6');                                           % saved panels are named fig6_<panel>
+plotLab = @(s) replace(replace(replace(s, "RG", "SB"), "SDGm", "MG"), "SDGs", "SG");   % paper names (SB, MG, SG) for test names and panels
 L = load(fullfile(d.paperFigs, 'Fig6_atlas_units.mat'), 'M', 'D');   % unit x stimulus measures and unit table
 M = L.M; D = L.D;                                                 % shortcuts
 anAll = unique(M.animal);                                         % animals, fixed order
@@ -21,12 +22,13 @@ rng(1);                                                          % reproducible 
 
 %% Tests: coordinate vs responsiveness / z (MB, SB)
 tests = table();                                                  % one row per test
-for s = ["MB", "RG"]
+for s = ["MB", "RG", "MBR", "SDGm", "SDGs"]                      % all five stimuli (untestable ones stay in the table as NaN rows)
     a = M(M.stim == s & M.present, :);                            % present units
     r = a(a.responsive, :);                                       % responsive units
     for k = 1:3
-        tests = runCoordTest(tests, s + ": responsive vs " + axLab(k), a, a.(axes3(k)), double(a.responsive));
-        tests = runCoordTest(tests, s + ": z vs " + axLab(k), r, r.(axes3(k)), r.z);
+        tests = runCoordTest(tests, plotLab(s) + ": responsive vs " + axLab(k), a, a.(axes3(k)), double(a.responsive));   % paper labels (SB, MG, SG)
+        tests = runCoordTest(tests, plotLab(s) + ": z vs " + axLab(k), r, r.(axes3(k)), r.z);
+        tests = runCoordTest(tests, plotLab(s) + ": delta rate vs " + axLab(k), r, r.(axes3(k)), r.dRate);
     end
 end
 ok = ~isnan(tests.p);                                             % tests that ran
@@ -36,17 +38,15 @@ disp(tests);
 writetable(tests, fullfile(d.paperFigs, 'Fig6_position_tests.csv'));
 
 %% Panel: forest of the within-recording rank correlations
-fig = figure('Position', [100 100 620 420]); hold on;
-n = height(tests); yy = (1:n)';                                   % one row per test
-for i = 1:n
-    if isnan(tests.rho(i)), continue, end                         % test not run
-    plot([tests.ciLo(i) tests.ciHi(i)], [i i], 'k-', 'LineWidth', 1.2);   % 95% CI
-    plot(tests.rho(i), i, 'ko', 'MarkerFaceColor', 'k', 'MarkerSize', 5);  % rho_w
-    text(1.02, i, sprintf('p=%.3g, q=%.2f', tests.p(i), tests.qBH(i)), 'FontSize', 7, 'VerticalAlignment', 'middle');   % exact p and BH q
-end
-xline(0, 'k:'); set(gca, 'YDir', 'reverse', 'YTick', yy, 'YTickLabel', tests.name, 'FontSize', 7, 'TickLabelInterpreter', 'none');
-xlim([-1 1]); ylim([0.5 n + 0.5]); xlabel('\rho_w (within-recording rank correlation) [95% CI]');
-title('Response vs atlas position (axes are not AP/ML/DV)');
+% All stimuli x measures x atlas axes, grouped by stimulus (plotTestForest); rows that could not be tested are greyed with the reason.
+nUnits = tests.n; why = repmat("", height(tests), 1);              % reason for untested rows
+why(isnan(tests.rho)) = compose('only %d units, too few per recording', nUnits(isnan(tests.rho)));
+F = table(strtrim(extractAfter(tests.name, ":")), tests.rho, tests.ciLo, tests.ciHi, ...
+    string(compose('p = %.3g, q = %.2f (n=%d, %d rec, %d an)', tests.p, tests.qBH, tests.n, tests.nIns, tests.nAnimals)), ...
+    extractBefore(tests.name, ":"), why, 'VariableNames', {'label', 'est', 'lo', 'hi', 'txt', 'group', 'note'});   % input of plotTestForest
+fig = figure('Position', [100 100 900 1250]); ax = axes(fig);
+plotTestForest(ax, F, xlim=[-1 1], xlabel='\rho_w: within-recording rank correlation with atlas position [95% CI]', fontSize=6.5);
+title(ax, 'Response vs atlas position, all stimuli (axes are not AP/ML/DV)');
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'position_rho_forest.jpg']), 'Resolution', 300);
 
 %% Panel: unit maps per animal (MB z-score; grey = not responsive); descriptive

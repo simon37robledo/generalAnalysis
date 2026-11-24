@@ -29,10 +29,10 @@ tests = table();                                                  % one row per 
 
 %% Unit counts per animal x region x stimulus (what the tests can rely on)
 cnt = table();                                                    % long table of counts
-for s = stims
+for s = ["MB", "RG", "MBR", "SDGm", "SDGs"]                      % all five stimuli (the count heat map shows why gratings cannot be tested by region)
     a = M(M.stim == s & M.present, :);                            % units present during this stimulus
     G = groupsummary(a, {'animal', 'reg'}, 'sum', 'responsive');  % units and responsive units per animal x region
-    G.stim = repmat(s, height(G), 1);                             % stimulus label
+    G.stim = repmat(plotLab(s), height(G), 1);                    % stimulus label (paper names: SB, MG, SG)
     cnt = [cnt; G(:, {'stim', 'animal', 'reg', 'GroupCount', 'sum_responsive'})];   %#ok<AGROW>
 end
 cnt.Properties.VariableNames = {'stim', 'animal', 'region', 'nUnits', 'nResponsive'};   % clear names
@@ -42,10 +42,10 @@ writetable(cnt, fullfile(d.paperFigs, 'Fig6_region_counts.csv'));  % counts tabl
 meas = struct('prefix', {}, 'T', {}, 'y', {}, 'binary', {});      % list of measures to test and plot
 for s = stims
     a = M(M.stim == s & M.present, :);                            % present units
-    meas(end+1) = struct('prefix', s + ": responsive", 'T', a, 'y', double(a.responsive), 'binary', true);   %#ok<SAGROW>
+    meas(end+1) = struct('prefix', plotLab(s) + ": responsive", 'T', a, 'y', double(a.responsive), 'binary', true);   %#ok<SAGROW> paper label (SB), not the internal code
     r = a(a.responsive, :);                                       % responsive units
-    meas(end+1) = struct('prefix', s + ": z", 'T', r, 'y', r.z, 'binary', false);          %#ok<SAGROW>
-    meas(end+1) = struct('prefix', s + ": delta rate", 'T', r, 'y', r.dRate, 'binary', false);   %#ok<SAGROW>
+    meas(end+1) = struct('prefix', plotLab(s) + ": z", 'T', r, 'y', r.z, 'binary', false);          %#ok<SAGROW>
+    meas(end+1) = struct('prefix', plotLab(s) + ": delta rate", 'T', r, 'y', r.dRate, 'binary', false);   %#ok<SAGROW>
 end
 % MB - SB z: units present in both blocks and responsive to either (as Figure 1)
 mb = M(M.stim == "MB", {'exp','phyID','animal','reg','z','responsive','present'});
@@ -108,11 +108,11 @@ writetable(loao, fullfile(d.paperFigs, 'Fig6_region_LOAO.csv'));
 
 %% Depth within aDVR only (region and depth are collinear: does depth matter inside one region?)
 dtests = table();                                                 % depth-within-region tests
-for s = ["MB", "RG"]
+for s = ["MB", "RG", "MBR"]                                       % stimuli with aDVR units in >= 2 animals
     a = M(M.stim == s & M.present & M.reg == "aDVR" & M.depthValid, :);   % aDVR units with a depth
     r = a(a.responsive, :);                                       % responsive aDVR units
-    dtests = runDepthTest(dtests, s + ": responsive vs depth (aDVR only)", a, double(a.responsive));
-    dtests = runDepthTest(dtests, s + ": z vs depth (aDVR only)", r, r.z);
+    dtests = runDepthTest(dtests, plotLab(s) + ": responsive vs depth (aDVR only)", a, double(a.responsive));   % paper label (SB)
+    dtests = runDepthTest(dtests, plotLab(s) + ": z vs depth (aDVR only)", r, r.z);
 end
 disp(dtests);
 writetable(dtests, fullfile(d.paperFigs, 'Fig6_region_depth_within_aDVR.csv'));
@@ -130,56 +130,125 @@ for k = 1:nCal
 end
 fprintf('Fig6_Region calibration: %d/%d shuffled datasets rejected at 0.05 (expect ~%d).\n', rej, nCal, round(0.05 * nCal));
 
-%% Panels: fraction responsive, z, delta rate by region (MB, SB, MBR)
-for what = ["responsive", "z", "delta rate"]
-    fig = figure('Position', [100 100 1500 380]); tl = tiledlayout(1, numel(stims), 'TileSpacing', 'compact');
+%% Panels: swarm (dots + mean + hierarchical-bootstrap CI) next to the within-recording contrast, per measure
+% Left of each pair: one dot per unit (z, delta rate, indices) or per recording (fractions, >= 5 units), thick bar = observed
+% mean, grey band = 95% CI of the hierarchical bootstrap (animal -> recording), drawn only for regions with >= 2 animals and
+% >= 3 recordings (plotGroupSwarm; same inference as the Figure 1 swarm panels). Right: the quantity the region test uses,
+% the within-recording difference (region minus other labelled regions) with its 95% CI, permutation p and bootstrap pB.
+swarmStats = table();                                             % numbers behind every swarm panel
+for what = ["responsive", "z", "delta rate"]                      % fraction responsive, z, delta rate: one row per stimulus
+    fig = figure('Position', [100 100 1300 330 * numel(stims)]); tl = tiledlayout(numel(stims), 3, 'TileSpacing', 'compact');
     for s = stims
-        nexttile(tl);
-        k = find([meas.prefix] == s + ": " + what);               % measure index
-        ylab = what; if what == "responsive", ylab = 'Fraction responsive'; end
-        if what == "z", ylab = 'z-score (responsive units)'; end
-        if what == "delta rate", ylab = '\Delta rate (spk/s, responsive units)'; end
-        plotRegion(meas(k).T, meas(k).y, meas(k).prefix, tests, anAll, cmap, ylab, plotLab(s), regAll);
+        k = find([meas.prefix] == plotLab(s) + ": " + what);      % measure index
+        assert(isscalar(k), 'Fig6_Region: measure %s not found.', plotLab(s) + ": " + what);   % exactly one measure
+        clipP = 98; if what == "responsive", clipP = NaN; end     % z and delta rate: outliers would flatten the axis
+        swarmStats = [swarmStats; drawMeasure(tl, meas(k), tests, anAll, regAll, ylabFor(what), char(plotLab(s)), clipP)];   %#ok<AGROW>
     end
-    animalLegend(nexttile(tl, numel(stims)), anAll, cmap);        % legend in the last tile
-    title(tl, 'Dots: animal means (>= 5 units); line: pooled mean; p: region vs other labelled regions, within recordings');
+    animalLegend(nexttile(tl, 3 * numel(stims)), anAll, cmap);    % legend in the last tile
     exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_' char(replace(what, " ", "")) '.jpg']), 'Resolution', 300);
 end
 
-%% Panel: MB - SB z by region (units present in both, responsive to either)
-fig = figure('Position', [100 100 520 380]);
+% MB - SB z by region (units present in both blocks, responsive to either)
+fig = figure('Position', [100 100 1300 330]); tl = tiledlayout(1, 3, 'TileSpacing', 'compact');
 k = find([meas.prefix] == "MB - SB z");                           % measure index
-plotRegion(meas(k).T, meas(k).y, meas(k).prefix, tests, anAll, cmap, 'z_{MB} - z_{SB}', 'MB - SB', regAll);
-yline(0, 'k:', 'HandleVisibility', 'off');                        % no preference
-animalLegend(gca, anAll, cmap);                                   % legend
+swarmStats = [swarmStats; drawMeasure(tl, meas(k), tests, anAll, regAll, 'z_{MB} - z_{SB}', 'MB - SB', 98)];
+animalLegend(nexttile(tl, 3), anAll, cmap);                       % legend
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_MBminusSB_z.jpg']), 'Resolution', 300);
 
-%% Panels: localized-motion selectivity and direction selectivity by region
-names = ["MB: spatial tuning index", "MB: stripe RF", "SB: spatial tuning index", "SB: stripe RF", "MB: DSI", "MB: direction-selective"];
-ylabs = {'Spatial tuning index', 'Fraction stripe RFs', 'Spatial tuning index', 'Fraction stripe RFs', 'DSI (corrected)', 'Fraction direction-selective'};
-fig = figure('Position', [100 100 1500 700]); tl = tiledlayout(2, 3, 'TileSpacing', 'compact');
-for i = 1:numel(names)
-    nexttile(tl); k = find([meas.prefix] == names(i));            % measure index
-    plotRegion(meas(k).T, meas(k).y, meas(k).prefix, tests, anAll, cmap, ylabs{i}, char(names(i)), regAll);
+% Localized-motion selectivity (spatial tuning index, stripe RFs) and direction selectivity (DSI)
+% Two figures with one measure (swarm + contrast) per row, like the panels above: tuning index and stripe RFs; direction selectivity.
+figNames = {["MB: spatial tuning index", "SB: spatial tuning index", "MB: stripe RF", "SB: stripe RF"], ["MB: DSI", "MB: direction-selective"]};
+figYlab = {{'Spatial tuning index', 'Spatial tuning index', 'Fraction stripe RFs (per recording)', 'Fraction stripe RFs (per recording)'}, ...
+    {'DSI (corrected)', 'Fraction direction-selective (per recording)'}};
+figFile = ["region_tuning", "region_direction"];                  % output names (slide 53 keeps region_tuning)
+for f = 1:numel(figNames)
+    names = figNames{f};                                          % measures of this figure
+    fig = figure('Position', [100 100 1300 330 * numel(names)]); tl = tiledlayout(numel(names), 3, 'TileSpacing', 'compact');
+    for i = 1:numel(names)
+        k = find([meas.prefix] == names(i));                      % measure index
+        assert(isscalar(k), 'Fig6_Region: measure %s not found.', names(i));   % exactly one measure
+        swarmStats = [swarmStats; drawMeasure(tl, meas(k), tests, anAll, regAll, figYlab{f}{i}, char(names(i)), NaN)];   %#ok<AGROW>
+    end
+    animalLegend(nexttile(tl, 3 * numel(names)), anAll, cmap);    % legend in the last tile
+    exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() char(figFile(f)) '.jpg']), 'Resolution', 300);
 end
-animalLegend(nexttile(tl, 3), anAll, cmap);                       % legend in the top-right tile
-exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_tuning.jpg']), 'Resolution', 300);
+writetable(swarmStats, fullfile(d.paperFigs, 'Fig6_region_swarm_stats.csv'));   % means, CIs and counts behind the swarm panels
 
-%% Panel: depth of the units in each region (why depth and region cannot be separated freely)
-fig = figure('Position', [100 100 640 420]); hold on;
+%% Panel: depth of each region (one dot per recording = median depth of its units in the region)
+% Regions differ in depth (dorsal cortex shallow, striatum deep), so region and depth are partly collinear.
 Dv = D(D.depthValid, :);                                          % units with an atlas depth
-for k = 1:numel(regAll)
-    idx = Dv.reg == regAll(k); [~, ai] = ismember(Dv.animal(idx), anAll);   % units of this region, animal index
-    jit = (rand(sum(idx), 1) - 0.5) * 0.6;                        % horizontal jitter
-    scatter(k + jit, Dv.depthUm(idx), 8, cmap(ai, :), 'filled', 'MarkerFaceAlpha', 0.5, 'HandleVisibility', 'off');
-    if any(idx), plot(k + [-0.35 0.35], median(Dv.depthUm(idx)) * [1 1], 'k-', 'LineWidth', 1.5); end   % median depth
-end
-set(gca, 'YDir', 'reverse', 'XTick', 1:numel(regAll), 'FontSize', 8, 'TickLabelInterpreter', 'tex', 'XTickLabel', ...
-    arrayfun(@(r) sprintf('%s\\newline n=%d', r, sum(Dv.reg == r)), regAll, 'UniformOutput', false));   % region name over unit count (TeX \newline)
-ylabel('Atlas depth below surface (\mum)'); xlim([0.4 numel(regAll) + 0.6]);
-title('Unit depth by region (line: median)');
-animalLegend(gca, anAll, cmap);                                   % legend
+[g, ex, rg, an] = findgroups(Dv.exp, Dv.reg, Dv.animal);          % recording x region groups
+nU = accumarray(g, 1); medD = accumarray(g, Dv.depthUm, [], @median);   % units and median depth per group
+keep = nU >= 5;                                                   % >= 5 units per dot
+fprintf('Fig6_Region depth by region: %d of %d recording x region cells have < 5 units and are not drawn.\n', sum(~keep), numel(keep));
+tb = table(medD(keep), categorical(rg(keep), regAll, 'Ordinal', true), an(keep), ex(keep), nU(keep), ...
+    'VariableNames', {'value', 'group', 'animal', 'insertion', 'n'});   % input of plotGroupSwarm
+fig = figure('Position', [100 100 760 440]); ax = axes(fig);
+stDepth = plotGroupSwarm(ax, tb, level="insertion", anAll=anAll, ylabel='Median atlas depth per recording (\mum)');
+set(ax, 'YDir', 'reverse'); title(ax, 'Depth of each region (dots: recordings)');
+animalLegend(ax, anAll, cmap);                                    % legend
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_depth.jpg']), 'Resolution', 300);
+writetable(stDepth, fullfile(d.paperFigs, 'Fig6_region_depth_stats.csv'));
+
+%% Panel: units (and responsive units) per animal x region x stimulus (which tests are possible)
+stimsC = unique(cnt.stim, 'stable');                              % MB, SB, MBR, MG, SG
+fig = figure('Position', [100 100 1700 330]); tl = tiledlayout(1, numel(stimsC), 'TileSpacing', 'compact');
+for s = stimsC'
+    nexttile(tl);
+    A = zeros(numel(anAll), numel(regAll)); R = A;                % units and responsive units
+    for i = 1:numel(anAll)
+        for j = 1:numel(regAll)
+            r = cnt.stim == s & cnt.animal == anAll(i) & cnt.region == regAll(j);   % count row of this cell
+            if any(r), A(i, j) = cnt.nUnits(r); R(i, j) = cnt.nResponsive(r); end
+        end
+    end
+    imagesc(log10(A + 1)); colormap(flipud(gray)); clim([0 3]);   % shade = log10(units + 1)
+    for i = 1:numel(anAll), for j = 1:numel(regAll)
+            text(j, i, sprintf('%d\n(%d)', A(i, j), R(i, j)), 'HorizontalAlignment', 'center', 'FontSize', 6, 'Color', 'k');   % units (responsive)
+    end, end
+    set(gca, 'XTick', 1:numel(regAll), 'XTickLabel', regAll, 'XTickLabelRotation', 45, 'YTick', 1:numel(anAll), 'YTickLabel', anAll, 'FontSize', 7);
+    title(char(s));
+end
+title(tl, 'Units (responsive units) per animal and region');
+exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_counts_heatmap.jpg']), 'Resolution', 300);
+
+%% Panel: per-animal contrasts of the tests surviving BH (does one animal carry the result?)
+sv = find(tests.qBH < 0.05)';                                     % surviving tests
+if isempty(sv)
+    fprintf('Fig6_Region: no region test survives BH; per-animal panel skipped.\n');
+else
+    rows = table();                                               % one row per survivor x animal
+    for i = sv
+        k = find([meas.prefix] == tests.measure(i));              % measure of this test
+        T = meas(k).T; y = meas(k).y; kp = T.reg ~= "Unlabelled"; % labelled units
+        for a = 1:numel(anAll)
+            kk = kp & T.animal == anAll(a);                       % this animal's labelled units
+            R = regionContrastTest(y(kk), T.reg(kk) == tests.region(i), T.exp(kk), T.animal(kk), minRec=1, minAnimals=1, nBoot=2000);   % one-animal contrast
+            rows = [rows; table(tests.name(i), anAll(a), R.diff, R.ciLo, R.ciHi, R.p, R.nIn, R.nOut, R.nRec, string(R.note), ...
+                'VariableNames', {'test', 'animal', 'diff', 'ciLo', 'ciHi', 'p', 'nIn', 'nOut', 'nRec', 'note'})];   %#ok<AGROW>
+        end
+    end
+    writetable(rows, fullfile(d.paperFigs, 'Fig6_region_survivors_per_animal.csv'));
+    [~, ia] = ismember(rows.animal, anAll);                       % colours
+    F = table(rows.animal, rows.diff, rows.ciLo, rows.ciHi, ...
+        compose('p = %.3g (%d in, %d out, %d rec)', rows.p, rows.nIn, rows.nOut, rows.nRec), rows.test, rows.note, cmap(ia, :), ...
+        'VariableNames', {'label', 'est', 'lo', 'hi', 'txt', 'group', 'note', 'color'});   % input of plotTestForest
+    F.txt = string(F.txt);
+    lim = max(abs([F.est; F.lo; F.hi]), [], 'omitnan') * 1.1;     % symmetric x range
+    fig = figure('Position', [100 100 900 420]); ax = axes(fig);
+    plotTestForest(ax, F, xlim=[-lim lim], xlabel='striatum minus other labelled regions, within one animal [95% CI]');
+    title(ax, 'Surviving region tests, per animal (exploratory)');
+    exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_survivors_per_animal.jpg']), 'Resolution', 300);
+end
+
+%% Panel: depth within the aDVR (rho_w of every depth test restricted to the aDVR)
+F = table(extractAfter(dtests.name, ":"), dtests.rho, dtests.ciLo, dtests.ciHi, ...
+    string(compose('p = %.3g (n=%d, %d rec, %d an)', dtests.p, dtests.n, dtests.nIns, dtests.nAnimals)), extractBefore(dtests.name, ":"), ...
+    repmat("too few units / recordings", height(dtests), 1), 'VariableNames', {'label', 'est', 'lo', 'hi', 'txt', 'group', 'note'});
+fig = figure('Position', [100 100 820 330]); ax = axes(fig);
+plotTestForest(ax, F, xlim=[-1 1], xlabel='\rho_w: within-recording rank correlation with atlas depth, aDVR units only [95% CI]');
+title(ax, 'Depth inside the aDVR');
+exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_depth_within_aDVR.jpg']), 'Resolution', 300);
 
 %% Local functions
 function T = labelRegions(T, longNames, shortNames)
@@ -190,36 +259,44 @@ T.reg(tf) = shortNames(loc(tf));                                  % short names
 assert(all(tf == T.regionKnown), 'Fig6_Region: %d units sit in a labelled region that is not in the name list.', sum(tf ~= T.regionKnown));   % no silent mislabel
 end
 
-function plotRegion(T, y, prefix, tests, anAll, cmap, ylab, ttl, regAll)
-% One panel: per region the animal means (dots, animals with >= 5 units), the pooled mean (line)
-% and the region test result above the region label.
-hold on;
-nR = numel(regAll); nTxt = nan(nR, 1); topY = -inf;               % unit counts and highest plotted value
-for k = 1:nR
-    idx = T.reg == regAll(k); nTxt(k) = sum(idx);                 % units of this region
-    if ~any(idx), continue, end
-    for a = 1:numel(anAll)
-        ia = idx & T.animal == anAll(a);                          % this animal's units in the region
-        if sum(ia) < 5, continue, end                             % too few for a dot
-        scatter(k + (a - (numel(anAll) + 1) / 2) * 0.14, mean(y(ia)), 20 + 2 * sqrt(sum(ia)), cmap(a, :), 'filled', ...
-            'MarkerFaceAlpha', 0.85, 'HandleVisibility', 'off');  % animal mean, size ~ units
-        topY = max(topY, mean(y(ia)));
-    end
-    plot(k + [-0.38 0.38], mean(y(idx)) * [1 1], 'k-', 'LineWidth', 1.5, 'HandleVisibility', 'off');   % pooled mean (dominated by the largest animal)
-    topY = max(topY, mean(y(idx)));
+function st = drawMeasure(tl, m, tests, anAll, regAll, ylab, ttl, clipP)
+% One measure: swarm over the region groups (tile pair, left) and the within-recording contrast forest (right).
+% Fractions (binary measures) get one dot per recording x region (>= 5 units); other measures one dot per unit.
+level = "unit"; if m.binary, level = "insertion"; end             % dot granularity
+T = m.T; y = m.y(:);                                              % units and values of this measure
+if level == "unit"
+    tb = table(y, categorical(T.reg, regAll, 'Ordinal', true), T.animal, T.exp, 'VariableNames', {'value', 'group', 'animal', 'insertion'});
+else
+    [g, ex, rg, an] = findgroups(T.exp, T.reg, T.animal);         % recording x region groups
+    n = accumarray(g, 1); v = accumarray(g, y, [], @mean);        % units and fraction per group
+    keep = n >= 5;                                                % tiny cells are not drawn (and 0-denominator cells never exist)
+    fprintf('Fig6_Region %s: %d of %d recording x region cells have < 5 units and are not drawn.\n', m.prefix, sum(~keep), numel(keep));
+    tb = table(v(keep), categorical(rg(keep), regAll, 'Ordinal', true), an(keep), ex(keep), n(keep), ...
+        'VariableNames', {'value', 'group', 'animal', 'insertion', 'n'});
 end
-if ~isfinite(topY), topY = 1; end                                 % empty panel
-yl = [min(0, min(ylim)), topY * 1.35 + (topY <= 0)];             % room for the test text
-ylim(yl);
-for k = 1:nR                                                      % test results above the region labels
-    row = tests(tests.name == prefix + " | " + regAll(k), :);     % test row (only tested regions have one)
-    if isempty(row), continue, end
-    if isnan(row.p), s = 'not tested'; else, s = sprintf('%+.2f\np=%.3g\npB=%.3g', row.diff, row.p, row.pBoot); end   % permutation p, bootstrap pB
-    text(k, yl(2), s, 'HorizontalAlignment', 'center', 'VerticalAlignment', 'top', 'FontSize', 7);
+ax1 = nexttile(tl, [1 2]);                                        % swarm tile (two tiles wide)
+st = plotGroupSwarm(ax1, tb, level=level, anAll=anAll, ylabel=ylab, clipPct=clipP);
+title(ax1, ttl, 'Interpreter', 'none');
+st.measure = repmat(m.prefix, height(st), 1);                     % label of the numbers
+
+rows = tests(tests.measure == m.prefix, :);                       % region tests of this measure
+F = table(rows.region, rows.diff, rows.ciLo, rows.ciHi, ...
+    string(compose('p = %.3g, pB = %.3g, q = %.2f (%d rec, %d an)', rows.p, rows.pBoot, rows.qBH, rows.nRec, rows.nAnimals)), rows.note, ...
+    'VariableNames', {'label', 'est', 'lo', 'hi', 'txt', 'note'});   % input of plotTestForest
+lim = max(abs([F.est; F.lo; F.hi]), [], 'omitnan') * 1.1;         % symmetric x range of the contrasts
+if isempty(lim) || isnan(lim) || lim == 0, lim = 1; end           % nothing testable: dummy range
+ax2 = nexttile(tl);                                               % forest tile
+plotTestForest(ax2, F, xlim=[-lim lim], xlabel='region - other regions', textWidth=2.2, fontSize=6);
+title(ax2, 'Within-recording contrast', 'FontSize', 8);
 end
-set(gca, 'XTick', 1:nR, 'XTickLabel', arrayfun(@(k) sprintf('%s\\newline n=%d', regAll(k), nTxt(k)), 1:nR, 'UniformOutput', false), ...
-    'TickLabelInterpreter', 'tex', 'FontSize', 7);                % region name over unit count (TeX \newline = two-line labels)
-xlim([0.4 nR + 0.6]); ylabel(ylab); title(ttl, 'Interpreter', 'none');
+
+function s = ylabFor(what)
+% y label of a measure.
+switch what
+    case "responsive", s = 'Fraction responsive (per recording)';
+    case "z", s = 'z-score (responsive units)';
+    otherwise, s = '\Delta rate (spk/s, responsive units)';
+end
 end
 
 function dtests = runDepthTest(dtests, name, tbl, y)

@@ -55,10 +55,10 @@ rng(1);                                                          % reproducible 
 tests = table();                                                  % one row per test
 for s = stims
     a = M(M.stim == s & M.present, :);                            % units present during this stimulus
-    tests = runTest(tests, s + ": responsive (yes/no)", a, double(a.responsive));
+    tests = runTest(tests, plotLab(s) + ": responsive (yes/no)", a, double(a.responsive));   % test names use the paper labels (SB, MG, SG), not the internal codes
     r = a(a.responsive, :);                                       % responsive units
-    tests = runTest(tests, s + ": z", r, r.z);
-    tests = runTest(tests, s + ": delta rate", r, r.dRate);
+    tests = runTest(tests, plotLab(s) + ": z", r, r.z);
+    tests = runTest(tests, plotLab(s) + ": delta rate", r, r.dRate);
 end
 % MB vs SB preference: units present in both blocks, responsive to either (as Figure 1)
 mb = M(M.stim == "MB", {'exp','phyID','animal','depthUm','depthValid','z','responsive','present'});
@@ -113,7 +113,7 @@ for s = stims
     r = M(M.stim == s & M.present & M.responsive & M.depthValid, :); [~, ai] = ismember(r.animal, anAll);   % plotted units
     scatter(r.z, r.depthUm, 12, cmap(ai, :), 'filled', 'MarkerFaceAlpha', 0.6);
     set(gca, 'YDir', 'reverse'); ylim(depthLim); xlabel('z-score'); ylabel('Atlas depth below surface (\mum)');
-    row = tests(tests.name == s + ": z", :);                      % test on all units (ranks within insertion)
+    row = tests(tests.name == plotLab(s) + ": z", :);             % test on all units (ranks within insertion)
     title(plotLab(s));                                            % stimulus (stats below, so tiles do not overlap)
     if ~isempty(row) && ~isnan(row.rho)
         subtitle(sprintf('\\rho_w = %.2f [%.2f, %.2f]\np = %.3g', row.rho, row.ciLo, row.ciHi, row.p), 'FontSize', 8);
@@ -140,7 +140,7 @@ for s = ["MB", "RG"]
     rk = rhoI(keep); nk = nI(keep); ak = an(keep); ik = ins(keep);
     rk = rk(o); nk = nk(o); ak = ak(o); ik = ik(o);               % sorted
     [~, ai] = ismember(ak, anAll);                                % animal colours
-    row = tests(tests.name == s + ": z", :);                      % pooled test
+    row = tests(tests.name == plotLab(s) + ": z", :);             % pooled test
     if ~isempty(row) && ~isnan(row.rho)
         patch([row.ciLo row.ciHi row.ciHi row.ciLo], [0.5 0.5 numel(rk)+0.5 numel(rk)+0.5], [0.85 0.85 0.85], ...
             'EdgeColor', 'none', 'HandleVisibility', 'off');      % 95% CI of rho_w
@@ -174,27 +174,54 @@ subtitle({sprintf('%d units plotted (test: %d)', height(Jv), row.n), char(exclNo
 animalLegend(gca, anAll, cmap);                                   % legend
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'MBminusSB_z_vs_depth.jpg']), 'Resolution', 300);
 
-%% Panels: fraction responsive by depth (500 um bins), per stimulus
-fig = figure('Position', [100 100 1200 300]); tl = tiledlayout(1, numel(stims), 'TileSpacing', 'compact');
+%% Panels: fraction responsive by depth (500 um bins), one dot per recording x bin
+% Each dot = the fraction responsive of one recording in one depth bin (>= 5 units); thin lines join the bins of one
+% recording, so a recording's own trend is visible. Bar = mean over recording-bin dots, grey band = 95% hierarchical
+% bootstrap CI (animal -> recording), drawn only for bins with >= 2 animals and >= 3 recordings (plotGroupSwarm).
+% The old pooled bars mixed recordings: the deepest MB bin was 21 units of ONE recording.
+fig = figure('Position', [100 100 1500 380]); tl = tiledlayout(1, numel(stims), 'TileSpacing', 'compact');
 v = M(M.depthValid, :);                                           % units with a valid depth axis
 edges = floor(min(v.depthUm)/binW)*binW : binW : ceil(max(v.depthUm)/binW)*binW;   % common depth bins
+binLab = compose('%g-%g', edges(1:end-1)' / 1000, edges(2:end)' / 1000);   % bin names in mm (short labels fit under 8 bins), also the x order
+fracStats = table();                                              % numbers behind the panels
 for s = stims
-    nexttile(tl);
-    a = v(v.stim == s & v.present, :); b = discretize(a.depthUm, edges);
-    fr = accumarray(b, a.responsive, [numel(edges)-1 1], @mean, NaN); nb = accumarray(b, 1, [numel(edges)-1 1]);
-    fr(nb < 10) = NaN;                                            % no bar for bins with < 10 units (a 1-unit bin drew a 100% bar); n is still printed
-    barh(edges(1:end-1) + binW/2, fr, 1, 'FaceColor', [0.6 0.6 0.6]); set(gca, 'YDir', 'reverse');   % bar at bin centre
-    xMax = max([fr; 0.01], [], 'omitnan') * 1.45;                 % room for the n labels right of the bars
-    xlim([0 xMax]); ylim(depthLim);                               % fixed axes: bars and labels stay inside
-    xlabel('Fraction responsive'); ylabel('Atlas depth below surface (\mum)'); title(plotLab(s));   % panel name
-    for k = find(nb' > 0)
-        text(max(fr(k), 0) + 0.03 * xMax, edges(k) + binW/2, sprintf('n=%d', nb(k)), 'FontSize', 7);   % units in the bin
+    ax = nexttile(tl);
+    a = v(v.stim == s & v.present, :); a.bin = discretize(a.depthUm, edges);   % present units and their bin
+    [g, ex, bn, an] = findgroups(a.exp, a.bin, a.animal);         % recording x bin groups
+    nU = accumarray(g, 1); fr = accumarray(g, double(a.responsive), [], @mean);   % units and fraction responsive per recording x bin
+    keep = nU >= 5;                                               % >= 5 units per dot (0-denominator and tiny cells dropped before the bootstrap)
+    fprintf('Fig6 depth fractions %s: %d of %d recording x bin cells have < 5 units and are not drawn.\n', plotLab(s), sum(~keep), numel(keep));
+    T = table(fr(keep), categorical(binLab(bn(keep)), binLab, 'Ordinal', true), an(keep), ex(keep), nU(keep), ...
+        'VariableNames', {'value', 'group', 'animal', 'insertion', 'n'});   % input of plotGroupSwarm
+    st = plotGroupSwarm(ax, T, level="insertion", anAll=anAll, connect=true, ylabel='Fraction responsive (per recording)', nBoot=10000, shortLabels=true);
+    ylim(ax, [-0.02 1.02]); xlabel(ax, 'Atlas depth bin (mm)'); title(ax, plotLab(s));   % panel name
+    row = tests(tests.name == plotLab(s) + ": responsive (yes/no)", :);   % within-recording test
+    if ~isempty(row) && ~isnan(row.rho)
+        subtitle(ax, sprintf('within recordings: \\rho_w = %.2f [%.2f, %.2f]\np = %.3g, q = %.2f', row.rho, row.ciLo, row.ciHi, row.p, row.qBH), 'FontSize', 8);   % two lines so neighbouring tiles do not overlap
     end
-    row = tests(tests.name == s + ": responsive (yes/no)", :);
-    if ~isempty(row) && ~isnan(row.rho), subtitle(sprintf('\\rho_w = %.2f, p = %.3g', row.rho, row.p)); end
+    st.stim = repmat(plotLab(s), height(st), 1); fracStats = [fracStats; st];   %#ok<AGROW>
 end
-subtitle(tl, exclNote);                                           % note on excluded animals
+subtitle(tl, exclNote);                                           % note on omitted units
+animalLegend(nexttile(tl, numel(stims)), anAll, cmap);            % legend in the last tile
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'responsive_vs_depth.jpg']), 'Resolution', 300);
+writetable(fracStats, fullfile(d.paperFigs, 'Fig6_depth_fraction_stats.csv'));   % bar and CI values behind the panel
+
+%% Panel: forest of every depth test (all stimuli x measures)
+% Within-recording rank correlation rho_w with its 95% hierarchical-bootstrap CI, exact p and BH q; untested rows are greyed.
+grpName = extractBefore(tests.name + ":", ":");                   % stimulus / measure group (text before the colon)
+isPair = ~contains(tests.name, ":");                              % rows without a colon ("MB - SB z (OR-set)")
+grpName(isPair) = "MB - SB";                                      % header for the paired row
+lbl = tests.name; hasC = contains(tests.name, ":"); lbl(hasC) = strtrim(extractAfter(tests.name(hasC), ":"));   % row label = measure
+lbl(isPair) = "z (OR-set)";
+[~, ~, gOrd] = unique(grpName, 'stable'); [~, o] = sort(gOrd);   % stable sort: rows of one stimulus together
+txt = compose('p = %.3g, q = %.2f (n=%d, %d rec, %d an)', tests.p, tests.qBH, tests.n, tests.nIns, tests.nAnimals);
+note = repmat("too few units / recordings", height(tests), 1);    % reason for NaN rows
+F = table(lbl(o), tests.rho(o), tests.ciLo(o), tests.ciHi(o), string(txt(o)), grpName(o), note(o), ...
+    'VariableNames', {'label', 'est', 'lo', 'hi', 'txt', 'group', 'note'});   % input of plotTestForest
+fig = figure('Position', [100 100 820 700]); ax = axes(fig);
+plotTestForest(ax, F, xlim=[-1 1], xlabel='\rho_w: within-recording rank correlation with atlas depth [95% CI]');
+title(ax, 'Depth gradients, all stimuli (BH over all rows)');
+exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'depth_rho_forest.jpg']), 'Resolution', 300);
 
 %% Local functions
 function tests = runTest(tests, name, tbl, y)
