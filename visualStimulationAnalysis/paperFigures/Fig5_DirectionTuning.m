@@ -87,17 +87,47 @@ title('Direction selectivity above chance (black outline: p < 0.05)');
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'DSI_swarm.jpg']), 'Resolution', 300);
 
 %% Preferred directions of direction-selective units (screen directions)
-fig = figure('Position', [100 100 900 300]);
-tl = tiledlayout(1, numel(stims));
+% Preferred direction = the TESTED direction with the largest mean response (prefTested), not the
+% vector-sum angle (prefDir), which can fall between tested directions (user, 2026-11-25). Only
+% recordings with the 4 cardinal directions: the 8-direction sets (recordings 1, 8) are left out
+% and counted in the title. Dots = insertions: fraction of the insertion's selective units that
+% prefer each direction (the four fractions of an insertion sum to 1); dashed line = 0.25 (equal
+% preference). Descriptive: no test.
+assert(ismember('prefTested', A.Properties.VariableNames), 'Fig5: cache has no prefTested column: rebuild the cache.');   % stale cache
+card = [0, pi/2, pi, 3*pi/2];                                     % MB phi of up, left, down, right
+dirNames = ["up", "left", "down", "right"];                       % panel labels (screen motion)
+fig = figure('Position', [100 100 1100 330]);
+tl = tiledlayout(1, numel(stims), 'TileSpacing', 'compact');
+anAll5 = unique(A.animal);                                        % animal order for the colours
 for k = 1:numel(stims)
     a = A(A.stim == stims(k) & A.pDSI < 0.05, :);                 % selective units
-    nexttile(tl);
-    nd = max([4; cellfun(@numel, a.dirs)]);                       % directions tested (4, or 8 in 45-degree sets)
-    polarhistogram(a.prefDir, linspace(-pi/nd, 2*pi - pi/nd, nd + 1), 'FaceColor', [0.3 0.3 0.3]);   % one bin per tested direction
-    title(sprintf('%s (n = %d)', stimLab(k), height(a)));         % panel name and selective units
-    ax = gca; ax.ThetaZeroLocation = 'top'; ax.ThetaDir = 'counterclockwise';   % MB phi: 0 = up, pi/2 = left
-    ax.ThetaTick = [0 90 180 270]; ax.ThetaTickLabel = {'up', 'left', 'down', 'right'};   % motion direction on the screen
+    is4 = cellfun(@(v) numel(v) == 4 && all(abs(sort(v(:))' - card) < 1e-4), a.dirs);   % unit tested with exactly the 4 cardinal directions
+    nOut = sum(~is4); a = a(is4, :);                              % 8-direction units left out (counted)
+    di = round(mod(a.prefTested, 2*pi) / (pi/2)) + 1;             % direction index 1-4
+    assert(all(abs(card(di)' - a.prefTested) < 1e-4), 'Fig5: prefTested is not a cardinal direction.');   % hard check
+    [g, ex, an] = findgroups(a.exp, a.animal);                    % insertions with >= 1 selective unit
+    T = table();                                                  % one row per insertion x direction
+    for gi = 1:max(g)
+        n = sum(g == gi);                                         % selective units of this insertion
+        for j = 1:4
+            T = [T; table(sum(g == gi & di == j) / n, categorical(dirNames(j), dirNames), an(gi), ex(gi), n, ...
+                'VariableNames', {'value', 'group', 'animal', 'insertion', 'n'})];   %#ok<AGROW>
+        end
+    end
+    ax = nexttile(tl);
+    if isempty(T), title(ax, sprintf('%s: no selective units', stimLab(k))); continue, end
+    st = plotGroupSwarm(ax, T, level="insertion", anAll=anAll5, ylabel='Fraction of selective units', nBoot=nBoot, shortLabels=true);
+    yline(ax, 0.25, 'k--', 'HandleVisibility', 'off');            % equal preference for the four directions
+    ylim(ax, [-0.03 1.03]);                                       % dots at 0 and 1 stay inside the axes
+    set(ax, 'XTickLabel', cellstr(dirNames), 'FontSize', 9);      % direction names only (the n under each would be the stimulus total, not per direction)
+    title(ax, sprintf('%s: %d selective units, %d insertions', stimLab(k), height(a), max(g)), 'FontWeight', 'normal');   % units shown
+    if nOut > 0, subtitle(ax, sprintf('%d units of 8-direction recordings not shown', nOut), 'FontSize', 8); end   % excluded units, own line (no overlap with the dots)
+    st.stim = repmat(stims(k), height(st), 1);                    % keep the numbers behind the panel
+    writetable(st, fullfile(d.paperFigs, sprintf('Fig5_preferred_direction_%s.csv', stims(k))));
 end
+cmapL = animalColours(anAll5); hL = gobjects(numel(anAll5), 1);   % animal legend
+for j = 1:numel(anAll5), hL(j) = plot(ax, NaN, NaN, 'o', 'MarkerFaceColor', cmapL(j, :), 'MarkerEdgeColor', 'none', 'DisplayName', anAll5(j)); end
+legend(hL, 'Location', 'eastoutside', 'FontSize', 7, 'Box', 'off');
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'PreferredDirection.jpg']), 'Resolution', 300);
 
 %% Example direction-tuned MB unit: a priori selection and tuning curve

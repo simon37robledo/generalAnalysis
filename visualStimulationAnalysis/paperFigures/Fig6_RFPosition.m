@@ -177,7 +177,7 @@ for k = 1:2
 end
 cb = colorbar(nexttile(tl, numel(anAll))); cb.Label.String = 'Atlas depth (mm)';
 title(tl, 'RF centre of responsive, non-stripe units (9x9 stimulus grid)');
-exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'rf_centres_by_depth.jpg']), 'Resolution', 300);
+exportgraphics(fig, fullfile(d.paperFigs, 'sfig6_rf_centres_by_depth.jpg'), 'Resolution', 300);   % supplementary since 2026-11-25 (user)
 
 %% Panel 2: forest of the within- and between-recording tests
 txtW = compose('p = %.3g, q = %.2f (n=%d, %d rec, %d an)', W.p, W.qBH, W.n, W.nIns, W.nAnimals);
@@ -207,7 +207,43 @@ for k = 1:2
 end
 cb = colorbar(nexttile(tl, numel(anAll))); cb.Label.String = 'Median atlas depth (mm)';
 title(tl, 'Recording-median RF centre (recordings with >= 3 units; dot size = units)');
-exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'rf_recording_medians.jpg']), 'Resolution', 300);
+exportgraphics(fig, fullfile(d.paperFigs, 'sfig6_rf_recording_medians.jpg'), 'Resolution', 300);   % supplementary since 2026-11-25 (user)
+
+%% Panel 5: RF centre vs depth and atlas x, y, z, centred within each recording (what test (a) ranks)
+% One dot per unit: RF coordinate minus its recording's median against position minus the recording's median,
+% so differences between recordings (shared RF region, different penetrations) are removed, as in the
+% within-recording test. Titles quote test (a) (Fig6_rf_position_tests.csv: rho_w [95% CI], p, BH q); no new test.
+% MB = main figure, SB = supplementary (SB centres are unreliable: split-half rho in Fig6_rf_reliability.csv).
+for k = 1:2
+    fig = figure('Position', [100 100 1300 600]); tl = tiledlayout(2, 4, 'TileSpacing', 'compact');
+    a = U(U.stim == stims(k), :); [~, ai] = ismember(a.animal, anAll);   % units of this stimulus, animal colours
+    for c = 1:2
+        [gR, ~] = findgroups(a.exp);                              % recording of each unit
+        medRF = splitapply(@median, a.(rfVar(c)), gR);            % recording median RF coordinate
+        rfC = a.(rfVar(c)) - medRF(gR);                           % RF relative to its recording (grid cells)
+        for q = 1:4
+            ax = nexttile(tl); hold(ax, 'on');
+            pos = a.(posVar(q)); ok = ~isnan(pos);                % units with this position
+            medP = splitapply(@(v) median(v, 'omitnan'), pos, gR);   % recording median position
+            posC = (pos - medP(gR)) / 1000;                       % position relative to its recording (mm)
+            scatter(ax, posC(ok), rfC(ok), 12, cmap(ai(ok), :), 'filled', 'MarkerFaceAlpha', 0.6);
+            xline(ax, 0, 'k:'); yline(ax, 0, 'k:');               % recording medians
+            xlabel(ax, posLab(q) + " - recording median (mm)"); ylabel(ax, rfLab(c) + " - recording median (cells)");
+            row = W(W.name == stimLab(k) + ": " + rfLab(c) + " vs " + posLab(q), :);   % test (a) of these units
+            assert(height(row) == 1, 'Fig6_RFPosition: test row missing for %s.', rfLab(c) + " vs " + posLab(q));   % hard check
+            if ~isnan(row.rho)
+                title(ax, sprintf('\\rho_w = %.2f [%.2f, %.2f]', row.rho, row.ciLo, row.ciHi), 'FontWeight', 'normal', 'FontSize', 8);
+                subtitle(ax, sprintf('p = %.3g, q = %.2f (n=%d)', row.p, row.qBH, row.n), 'FontSize', 7);
+            else
+                title(ax, 'too few units', 'FontWeight', 'normal', 'FontSize', 8);
+            end
+        end
+    end
+    title(tl, sprintf('%s: RF centre vs depth and atlas position, within recordings (atlas axes are not AP/ML/DV)', stimLab(k)));
+    animalLegend(nexttile(tl, 4), anAll, cmap);                   % legend in the top-right tile
+    fn = 'fig6_rf_vs_atlas_MB.jpg'; if stims(k) == "RG", fn = 'sfig6_rf_vs_atlas_SB.jpg'; end   % MB main, SB supplementary (user 2026-11-25)
+    exportgraphics(fig, fullfile(d.paperFigs, fn), 'Resolution', 300);
+end
 
 %% Panel 4 (check): MB vs SB centre of units in both sets (do the two grids share orientation?)
 J = innerjoin(U(U.stim == "MB", {'exp','phyID','animal','rfX','rfY'}), U(U.stim == "RG", {'exp','phyID','rfX','rfY'}), 'Keys', {'exp','phyID'});   % pair by key
@@ -222,6 +258,17 @@ end
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'rf_MB_vs_SB_centre.jpg']), 'Resolution', 300);
 
 %% Local functions
+function animalLegend(ax, anAll, cmap)
+% Animal colour legend on axes ax (dummy markers, so data handles need no names), as in Fig6_Depth.m.
+hold(ax, 'on');
+h = gobjects(numel(anAll), 1);                                    % one handle per animal
+for k = 1:numel(anAll)
+    h(k) = plot(ax, NaN, NaN, 'o', 'MarkerFaceColor', cmap(k, :), 'MarkerEdgeColor', 'none', ...
+        'DisplayName', anAll(k));                                 % invisible marker carrying the colour
+end
+legend(ax, h, 'Location', 'eastoutside', 'FontSize', 7, 'Box', 'off');   % legend outside the data
+end
+
 function s = betweenShare(x, y, rec, animal)
 % Share of the 2D RF-centre variance (after removing each animal's mean) that lies between recordings.
 x = x - groupMean(x, animal); y = y - groupMean(y, animal);      % centre within animal

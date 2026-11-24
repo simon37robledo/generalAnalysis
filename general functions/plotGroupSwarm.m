@@ -97,7 +97,7 @@ if params.shortLabels, set(ax, 'XTickLabelRotation', 0); end     % short two-lin
 if ~isnan(params.clipPct)                                         % outliers would flatten the panel
     yU = prctile(val, params.clipPct); nAbove = sum(val > yU);    % upper limit and the units beyond it
     ylim(ax, [min(0, min(val)), yU * 1.05]);
-    if nAbove > 0, text(ax, nG + 0.55, yU * 1.05, sprintf('%d units above axis', nAbove), 'HorizontalAlignment', 'right', 'VerticalAlignment', 'top', 'FontSize', 6); end
+    if nAbove > 0, text(ax, nG + 0.55, yU * 1.05, sprintf('%d unit%s above axis', nAbove, repmat('s', 1, nAbove > 1)), 'HorizontalAlignment', 'right', 'VerticalAlignment', 'top', 'FontSize', 6); end   % singular/plural
 end
 stats = table(string(grp), st(:, 1), st(:, 2), st(:, 3), st(:, 4), st(:, 5), st(:, 6), ...
     'VariableNames', {'group', 'nUnits', 'nRec', 'nAnimals', 'mean', 'ciLo', 'ciHi'});   % numbers behind the panel

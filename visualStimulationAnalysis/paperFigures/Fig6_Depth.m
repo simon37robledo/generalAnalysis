@@ -193,7 +193,8 @@ for s = stims
     fprintf('Fig6 depth fractions %s: %d of %d recording x bin cells have < 5 units and are not drawn.\n', plotLab(s), sum(~keep), numel(keep));
     T = table(fr(keep), categorical(binLab(bn(keep)), binLab, 'Ordinal', true), an(keep), ex(keep), nU(keep), ...
         'VariableNames', {'value', 'group', 'animal', 'insertion', 'n'});   % input of plotGroupSwarm
-    st = plotGroupSwarm(ax, T, level="insertion", anAll=anAll, connect=true, ylabel='Fraction responsive (per recording)', nBoot=10000, shortLabels=true);
+    T.group = removecats(T.group);                                % drop depth bins with no dot (empty columns, user 2026-11-25)
+    st = plotGroupSwarm(ax, T, level="insertion", anAll=anAll, connect=false, ylabel='Fraction responsive (per recording)', nBoot=10000, shortLabels=true);   % no lines joining a recording's bins (cluttered; user 2026-11-25)
     ylim(ax, [-0.02 1.02]); xlabel(ax, 'Atlas depth bin (mm)'); title(ax, plotLab(s));   % panel name
     row = tests(tests.name == plotLab(s) + ": responsive (yes/no)", :);   % within-recording test
     if ~isempty(row) && ~isnan(row.rho)
@@ -205,6 +206,39 @@ subtitle(tl, exclNote);                                           % note on omit
 animalLegend(nexttile(tl, numel(stims)), anAll, cmap);            % legend in the last tile
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'responsive_vs_depth.jpg']), 'Resolution', 300);
 writetable(fracStats, fullfile(d.paperFigs, 'Fig6_depth_fraction_stats.csv'));   % bar and CI values behind the panel
+
+%% Panels: z-score by depth (same bins and layout as the fraction panel), one dot per responsive unit
+% Same 500 um bins; dots = responsive units present in the block (animal colours), bar = mean, grey band = 95%
+% hierarchical bootstrap CI (animal -> recording -> unit; >= 2 animals and >= 3 recordings). The y axis stops at
+% the 98th percentile of each stimulus (z reaches ~40), the units above it are counted on the panel. Titles quote
+% the existing within-recording test of the same units (": z" rows of the depth-test table; no new test).
+fig = figure('Position', [100 100 1500 380]); tl = tiledlayout(1, numel(stims), 'TileSpacing', 'compact');
+zStats = table();                                                 % numbers behind the panels
+for s = stims
+    ax = nexttile(tl);
+    r = v(v.stim == s & v.present & v.responsive, :);             % responsive units with a valid depth
+    r.bin = discretize(r.depthUm, edges);                         % depth bin per unit (same edges as the fraction panel)
+    assert(~any(isnan(r.z)) && ~any(isnan(r.bin)), 'Fig6: responsive unit without z or depth bin (%s).', plotLab(s));   % no silent drop
+    if height(r) < 3                                              % e.g. SG: 2 responsive units with a depth
+        axis(ax, 'off'); title(ax, plotLab(s), 'Visible', 'on'); subtitle(ax, sprintf('%d responsive units: not shown', height(r)), 'FontSize', 8, 'Visible', 'on');   % empty tile, name kept
+        continue
+    end
+    T = table(r.z, removecats(categorical(binLab(r.bin), binLab, 'Ordinal', true)), r.animal, r.exp, ...
+        'VariableNames', {'value', 'group', 'animal', 'insertion'});   % one row per unit
+    st = plotGroupSwarm(ax, T, level="unit", anAll=anAll, ylabel='z-score (responsive units)', nBoot=10000, shortLabels=true, clipPct=98);
+    xlabel(ax, 'Atlas depth bin (mm)'); title(ax, plotLab(s));    % panel name
+    row = tests(tests.name == plotLab(s) + ": z", :);             % within-recording test on these units
+    if ~isempty(row) && ~isnan(row.rho)
+        subtitle(ax, sprintf('within recordings: \\rho_w = %.2f [%.2f, %.2f]\np = %.3g, q = %.2f', row.rho, row.ciLo, row.ciHi, row.p, row.qBH), 'FontSize', 8);
+    else
+        subtitle(ax, 'too few units for the test', 'FontSize', 8);
+    end
+    st.stim = repmat(plotLab(s), height(st), 1); zStats = [zStats; st];   %#ok<AGROW>
+end
+subtitle(tl, exclNote);                                           % note on omitted units
+animalLegend(nexttile(tl, numel(stims)), anAll, cmap);            % legend in the last tile
+exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'z_by_depth_bin.jpg']), 'Resolution', 300);
+writetable(zStats, fullfile(d.paperFigs, 'Fig6_depth_z_stats.csv'));   % bar and CI values behind the panel
 
 %% Panel: forest of every depth test (all stimuli x measures)
 % Within-recording rank correlation rho_w with its 95% hierarchical-bootstrap CI, exact p and BH q; untested rows are greyed.

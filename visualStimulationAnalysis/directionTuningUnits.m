@@ -29,7 +29,10 @@ function T = directionTuningUnits(vsObj, stim, params)
 %   the small-sample upward bias of DSI.
 %
 %   Columns: phyID, unitIdx, pResp, responsive, present, R (cell: 1 x nDir, spikes/s),
-%   nPerDir (cell), DSI, OSI, prefDir (rad), pDSI, pOSI, cell (MB), speed (MB), dirs (cell).
+%   nPerDir (cell), DSI, OSI, prefDir (rad), pDSI, pOSI, cell (MB), speed (MB), dirs (cell),
+%   nullDSImean, DSIcorr, nullOSImean, OSIcorr (index minus its shuffled-label mean: 0 = chance),
+%   prefTested (rad: the tested direction with the largest mean response; prefDir is the
+%   vector-sum angle and can fall between tested directions).
 
 arguments
     vsObj                                                          % stimulus analysis object
@@ -130,6 +133,8 @@ nD = numel(allDirs);                                               % usually 4
 R = nan(nU, nD); nPerDir = zeros(nU, nD);                          % tuning curves, trial counts
 DSI = nan(nU, 1); OSI = nan(nU, 1); prefDir = nan(nU, 1); pDSI = nan(nU, 1); pOSI = nan(nU, 1);
 nullDSImean = nan(nU, 1);                                          % mean DSI under shuffled direction labels
+nullOSImean = nan(nU, 1);                                          % mean OSI under shuffled direction labels (same permutations)
+prefTested  = nan(nU, 1);                                          % tested direction with the largest mean response (rad)
 for u = 1:nU
     x = Xu{u}; l = Lu{u};                                          % this unit's trials and labels
     if isempty(x), continue, end                                   % MB unit without a usable RF cell
@@ -145,6 +150,9 @@ for u = 1:nU
     pDSI(u) = (sum(nullD >= DSI(u)) + 1) / (params.nPerm + 1);     % permutation p (DSI)
     nullDSImean(u) = mean(nullD);                                  % chance-level DSI for this unit's trial counts
     pOSI(u) = (sum(nullO >= OSI(u)) + 1) / (params.nPerm + 1);     % permutation p (OSI)
+    nullOSImean(u) = mean(nullO);                                  % chance-level OSI (no extra random draws: DSI results unchanged)
+    [~, iMax] = max(R(u, :));                                      % strongest tested direction (first one if tied)
+    prefTested(u) = allDirs(iMax);                                 % its angle (MB phi), one of the tested directions
 end
 
 T = table(phyID(:), (1:nU)', pResp, pResp < params.alpha, present, num2cell(R, 2), num2cell(nPerDir, 2), DSI, OSI, prefDir, pDSI, pOSI, ...
@@ -155,6 +163,9 @@ if stim == "MB", T.cell = cellU; T.speed = bestSp; end             % RF cell and
 T.dirs = repmat({allDirs(:)'}, nU, 1);                             % directions of each tuning curve (MB phi); cells: 4 or 8 directions per recording
 T.nullDSImean = nullDSImean;                                       % DSI expected by chance (small-sample bias)
 T.DSIcorr = DSI - nullDSImean;                                     % bias-corrected DSI: 0 = chance
+T.nullOSImean = nullOSImean;                                       % OSI expected by chance (small-sample bias)
+T.OSIcorr = OSI - nullOSImean;                                     % bias-corrected OSI: 0 = chance
+T.prefTested = prefTested;                                         % preferred TESTED direction (argmax of R; NaN without trials)
 end
 
 % =========================================================================
