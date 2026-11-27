@@ -263,6 +263,7 @@ regW = ["All atlas units", regAll];                               % reference ro
 measW = ["z", "delta rate"];                                      % the two Figure 1 measures
 assert(height(J) == height(unique(J(:, {'exp','phyID'}))), 'Fig6_Region: duplicate (exp, phyID) rows in the MB/SB join.');   % one row per unit
 wt = table();                                                     % one row per region x measure
+loaoRows = table();                                               % one row per region x measure x dropped animal
 for r = regW
     if r == "All atlas units", sel = true(height(J), 1); else, sel = J.reg == r; end   % units of this group
     for m = measW
@@ -285,6 +286,8 @@ for r = regW
                 bk = hierBootMatchFreq(v(kk), 1e4, ak, ex(kk));   % 10k replicates per LOAO run
                 pk = min(1, 2 * min(mean(bk <= 0), mean(bk >= 0)));   % p without this animal
                 sgn = sgn + 1; same = same + (pk < 0.05 && sign(mean(bk)) == sign(row.mean));   % runs that stay significant in the same direction
+                loaoRows = [loaoRows; table(r, m, string(a), mean(v(kk)), prctile(bk, 2.5), prctile(bk, 97.5), pk, ...
+                    'VariableNames', {'region','measure','dropped','mean','ciLo','ciHi','p'})];   %#ok<AGROW> per-run values (LOAO forest, 2026-11-27)
             end
             row.loaoSame = same; row.loaoN = sgn;                 % e.g. 3/3
         else
@@ -298,6 +301,7 @@ okW = ~isnan(wt.p) & wt.region ~= "All atlas units";              % BH family: t
 wt.qBH = nan(height(wt), 1); wt.qBH(okW) = bhAdjust(wt.p(okW));   % Benjamini-Hochberg over regions x measures
 disp(wt);
 writetable(wt, fullfile(d.paperFigs, 'Fig6_region_MBvsSB_within.csv'));   % supplementary table
+writetable(loaoRows, fullfile(d.paperFigs, 'Fig6_region_MBvsSB_within_LOAO.csv'));   % per leave-one-animal-out run (forest panel)
 % Panel: forest of the mean MB - SB per region, one tile per measure (only tested groups drawn with a CI)
 fig = figure('Position', [100 100 1000 760]); tl = tiledlayout(2, 1, 'TileSpacing', 'compact');   % measures stacked (readable on a slide)
 for m = measW

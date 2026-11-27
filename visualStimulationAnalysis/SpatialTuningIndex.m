@@ -1379,6 +1379,17 @@ if params.plot
     ax.YAxis.FontSize = 8; ax.YAxis.FontName = 'helvetica';
     ax.XAxis.FontSize = 8; ax.XAxis.FontName = 'helvetica';
     set(fig, 'Units', 'centimeters', 'Position', [20 20 5 4]);
+    % 0 = as localized as the unit's own shuffled (non-localized) map: the index subtracts the shuffle
+    % contrast (2026-11-27, user), so mark it on the per-stimulus axes (not on the MB - SB difference axes).
+    if params.indexType == "L_amplitude_diff" && params.subtractShuffle
+        for axk = findobj(fig, 'Type', 'axes')'                    % every axes of the figure
+            tl = string(axk.XTickLabel);                           % stimulus names on this axes
+            if any(tl == "MB") && any(tl == "SB")                   % per-stimulus panel (the diff panel is labelled MB - SB)
+                yline(axk, 0, '--', 'shuffled map', 'Color', [0.4 0.4 0.4], 'FontSize', 6, ...
+                    'LabelHorizontalAlignment', 'left', 'LabelVerticalAlignment', 'bottom');   % null reference
+            end
+        end
+    end
 
     statsName = sprintf('SpatialTuningIndex-%s-%s-RF%d-prefDir%d-allResp%d-tp-%d', ...
         params.indexType, strjoin(params.stimTypes, '-'), ...

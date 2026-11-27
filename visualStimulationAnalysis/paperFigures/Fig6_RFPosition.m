@@ -257,6 +257,59 @@ for c = 1:2
 end
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'rf_MB_vs_SB_centre.jpg']), 'Resolution', 300);
 
+%% (d) Pair distances (2026-11-27, user): are units that are close in the brain also close on the screen? (MB)
+% Orientation-free retinotopy test inside recordings. For every pair of units of one recording: brain distance
+% (3D atlas position, um) and RF distance (between the two RF centres, grid cells). Statistic: Spearman rho of the
+% two distances per recording, averaged over recordings with >= 4 units. Pairs on the same Kilosort channel are
+% left out (possible duplicate units). All units of a recording share one eye position, so eye position cannot
+% create this effect. p: atlas positions shuffled among the units of each recording (exact permutation test);
+% 95% CI: bootstrap of recordings within animals (animal -> recording); leave-one-animal-out; cross-check with
+% probe-geometry distance (Kilosort channel_positions), which is exact within a recording.
+% (Test and panel: rfPairDistanceTest / plotRFPairDistance, shared with SFig6_RFPairDistance.m for all animals.)
+L6 = load(fullfile(d.paperFigs, 'Fig6_atlas_units.mat'), 'D');    % per-unit atlas table (has the Kilosort channel)
+P = U(U.stim == "MB", {'exp','phyID','animal','atlasX_um','atlasY_um','atlasZ_um','depthUm','rfX','rfY'});   % slide-65 MB units
+nP = height(P);                                                   % units before the join
+P = innerjoin(P, L6.D(:, {'exp','phyID','chKS','shank'}), 'Keys', {'exp','phyID'});   % channel and shank, by key
+assert(height(P) == nP, 'Fig6_RFPosition (d): %d MB units have no atlas-table row.', nP - height(P));   % no silent drop
+noPos = isnan(P.atlasX_um) | isnan(P.atlasY_um) | isnan(P.atlasZ_um);   % units outside the scan mask
+if any(noPos), warning('Fig6RF:noAtlasPos', '(d): %d MB units without an atlas position are left out.', sum(noPos)); end
+P = P(~noPos, :);                                                 % analysed units
+P.probeX = nan(height(P), 1); P.probeY = nan(height(P), 1);       % probe-geometry position (um)
+for ex = unique(P.exp)'                                           % channel positions of each recording's sorting
+    o = linearlyMovingBallAnalysis(loadNPclassFromTable(ex));      % MB object (gives the sorting folder)
+    pos = readNPY(fullfile(o.spikeSortingFolder, 'channel_positions.npy'));   % [nChannels x 2] Kilosort x, y (um)
+    ii = find(P.exp == ex);                                       % this recording's units
+    assert(all(P.chKS(ii) >= 0 & P.chKS(ii) < size(pos, 1)), 'Fig6_RFPosition (d): exp %d channel outside channel_positions.', ex);
+    P.probeX(ii) = pos(P.chKS(ii) + 1, 1); P.probeY(ii) = pos(P.chKS(ii) + 1, 2);   % chKS is 0-based
+end
+posSets = struct('name', {"atlas", "probe"}, 'cols', {["atlasX_um" "atlasY_um" "atlasZ_um"], ["probeX" "probeY"]});   % main, cross-check
+res = rfPairDistanceTest(P, posSets);                             % within-recording pair test, LOAO, calibration
+DT = res.tests; disp(DT); writetable(DT, fullfile(d.paperFigs, 'Fig6_rf_pairdist.csv'));   % tests
+writetable(res.perRecording, fullfile(d.paperFigs, 'Fig6_rf_pairdist_perRecording.csv'));   % rho per recording
+R2 = res.recs; nR = numel(R2); obsA = res.obs;                    % for the illustration below
+fig = plotRFPairDistance(res, anAll, cmap, 'Distance between the two units in the brain (atlas, \mum)', ...
+    'Are units that are close in the brain also close on the screen? (moving ball, scanned animals)');
+exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'rf_pairdist.jpg']), 'Resolution', 300);
+
+% Illustration: RF centres of the recordings with the most units, colour = depth, marker = shank
+[~, o] = sort([R2.nU], 'descend'); show = o(1:min(6, nR));        % largest recordings
+fig = figure('Position', [100 100 1200 640]); tl = tiledlayout(2, 3, 'TileSpacing', 'compact');
+mk = 'os^d';                                                      % one marker per shank (0-3)
+for r = show
+    ax = nexttile(tl); hold(ax, 'on'); a = P(P.exp == R2(r).exp, :);
+    for sh = unique(a.shank)'
+        k = a.shank == sh;                                        % units of this shank
+        scatter(ax, a.rfX(k) + 0.12 * randn(sum(k), 1), a.rfY(k) + 0.12 * randn(sum(k), 1), 30, a.depthUm(k) / 1000, mk(sh + 1), 'filled', ...
+            'MarkerEdgeColor', 'k', 'DisplayName', sprintf('shank %d', sh));   % jitter: centres sit on a 1/8-cell lattice
+    end
+    set(ax, 'YDir', 'reverse'); axis(ax, 'equal'); xlim(ax, [0.5 9.5]); ylim(ax, [0.5 9.5]); box(ax, 'on');   % row 1 at the top
+    colormap(ax, turbo); clim(ax, [0 3]); legend(ax, 'Location', 'eastoutside', 'FontSize', 6, 'Box', 'off');
+    title(ax, sprintf('rec %d (%s), %d units, \\rho = %.2f', R2(r).exp, R2(r).animal, R2(r).nU, obsA(r)));
+end
+cb = colorbar(ax); cb.Label.String = 'Atlas depth (mm)';
+title(tl, 'RF centres (moving ball) coloured by depth, marker = shank');
+exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'rf_by_shank.jpg']), 'Resolution', 300);
+
 %% Local functions
 function animalLegend(ax, anAll, cmap)
 % Animal colour legend on axes ax (dummy markers, so data handles need no names), as in Fig6_Depth.m.
