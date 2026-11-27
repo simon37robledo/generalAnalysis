@@ -1443,7 +1443,7 @@ end
 function [zScore, phyIDg] = computeResponsivenessZ(vsObj, zp) %#ok<INUSD>
 % Responsiveness z-score per good unit: the Figure-1 statistics (cached
 % StatisticsPerNeuron ZScoreU), so stripe and non-stripe units carry the
-% same z as every other figure. MB: grid test at each unit's lowest-p speed;
+% same z as every other figure. MB: grid test at the figure speed (mbSpeedIndex);
 % RG: ON/OFF test. (Replaces a separate z that took each trial's maximum
 % over sliding windows before the sign flip, which is biased upward.)
 
@@ -1458,7 +1458,7 @@ function [zScore, phyIDg] = computeResponsivenessZ(vsObj, zp) %#ok<INUSD>
     else
         allP = cell2mat(cellfun(@(f) Stats.(f).pvalsResponse(:), spF', 'UniformOutput', false));  % [nUnits x nSpeeds]
         allZ = cell2mat(cellfun(@(f) Stats.(f).ZScoreU(:),       spF', 'UniformOutput', false));  % same layout
-        [~, best] = min(allP, [], 2);                             % Figure-1 speed per unit
+        best = repmat(mbSpeedIndex(spF, vsObj.ResponseWindow), size(allP, 1), 1);   % figure speed (500 px/s if two), every unit
         zScore = allZ(sub2ind(size(allZ), (1:size(allZ, 1))', best));   % z at that speed
     end
     assert(numel(zScore) == numel(phyIDg), ...

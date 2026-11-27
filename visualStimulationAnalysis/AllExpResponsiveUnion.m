@@ -408,7 +408,7 @@ if runLoop
             % Pull the per-neuron p-values for this family.  Returns empty
             % when the required sub-struct is missing (e.g. a grating session
             % with no moving block), which counts as "family absent".
-            pv = extractP(Stats, sn, params.useTtest);
+            pv = extractP(Stats, sn, params.useTtest, obj.ResponseWindow);   % rw: speed of each MB field (figure speed)
             if isempty(pv)
                 warning('AllExpResponsiveUnion:noPvals', ...
                     'Exp %d [%s]: stats exist but hold no p-values for this family — skipped.', ex, sn);
@@ -769,10 +769,10 @@ function obj = buildObj(NP, stim)
 end
 
 
-function p = extractP(Stats, stim, useTtest)
+function p = extractP(Stats, stim, useTtest, rw)
 % extractP  Per somatic-unit p-value for one stimulus family.
-%   MB/MBR: minimum p across speeds (matches AllExpAnalysis/extractStimData
-%   and findFalseNegAndPos/extractPZ).  SDGs/SDGm read the .Static/.Moving
+%   MB/MBR: p at the figure speed (mbSpeedIndex: 500 px/s where a recording has
+%   two speeds; matches AllExpAnalysis/extractStimData). rw = ResponseWindow.  SDGs/SDGm read the .Static/.Moving
 %   sub-structs of the shared grating cache.  Returns [] when the required
 %   field is absent, which the caller treats as "family not available".
 
@@ -793,7 +793,7 @@ function p = extractP(Stats, stim, useTtest)
             for k = 1:numel(spF)
                 Pm(:,k) = Stats.(spF{k}).(pField)(:);         % p-values for this speed
             end
-            p = min(Pm, [], 2);                               % best (lowest-p) speed per neuron
+            p = Pm(:, mbSpeedIndex(spF, rw));                 % figure speed (500 px/s if two speeds), every unit
 
         case 'SDGs'
             if isfield(Stats, 'Static') && isfield(Stats.Static, pField)

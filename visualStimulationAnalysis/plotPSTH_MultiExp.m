@@ -881,8 +881,7 @@ if forloop
                 if useCV
                     if isGridMB
                         spF = fieldnames(StatsCV); spF = spF(startsWith(string(spF), "Speed"));  % speeds of the grid result
-                        pU  = cellfun(@(f) StatsCV.(f).pvalsResponse(u), spF);  % this unit's p-value per speed
-                        [~, kSp] = min(pU);                                % best speed (lowest p), as in AllExpAnalysis / gridAlignedMR
+                        kSp = mbSpeedIndex(spF, obj.ResponseWindow);       % figure speed (500 px/s if two), as AllExpAnalysis / gridAlignedMR
                         subU   = StatsCV.(spF{kSp});                       % that speed's grid result
                         alignU = params.mbAlign;                           % "crossing" or "onset"
                     else
@@ -943,7 +942,7 @@ if forloop
                 % ---- Grid-tested MB: one crossing-aligned PSTH ------------
                 if isGridMB
                     [MRhist, baseRatesU] = gridAlignedMR(StatsMB, u, goodU(:, u), p_sort.t, ...
-                        lockedPreBase, windowTotal - lockedPreBase);       % baseline | from the preferred-cell crossing
+                        lockedPreBase, windowTotal - lockedPreBase, obj.ResponseWindow);   % baseline | from the preferred-cell crossing (figure speed)
                     if params.zScore
                         baseMeanNeuron(ni) = mean(baseRatesU);             % across-trial baseline mean (all trials)
                         baseStdNeuron(ni)  = std(baseRatesU);              % across-trial baseline SD (all trials)
@@ -1715,10 +1714,15 @@ end
 
 % Select C from the correct sub-field based on stimulus type
 switch stimKey
-    case {"MB", "MBR"}
-        % Moving-ball/bar stimuli: choose speed field
+    case "MB"
+        % Moving ball: the figure speed (mbSpeedIndex, 500 px/s), as getFieldAndOffset
+        assert(speedParam == "max", 'plotPSTH_MultiExp: MB speed is fixed to the figure speed; speed="%s" is not supported.', speedParam);   % no silent override
+        spF = fieldnames(rw); spF = spF(startsWith(string(spF), "Speed"));   % Speed1, Speed2, ...
+        C = rw.(spF{mbSpeedIndex(spF, rw)}).C;                             % condition matrix at the figure speed
+    case "MBR"
+        % Moving bar: choose speed field
         if speedParam == "max"
-            fld = 'Speed1';                                                % 'Speed1' = fastest speed condition
+            fld = 'Speed1';                                                % first speed field (MBR has a single speed)
         else
             fld = 'Speed2';
         end
@@ -1821,7 +1825,12 @@ startStim = 0;                                                            % defa
 
 switch stimKey
     case "MB"
-        if speedParam == "max"; fieldName = 'Speed1'; else; fieldName = 'Speed2'; end
+        % Figure speed (2026-11-27): 'Speed1' is the SLOWEST speed (125 px/s) in the
+        % two-speed recordings 49/51/53, so "max" -> 'Speed1' showed the slow ball there.
+        assert(speedParam == "max", 'plotPSTH_MultiExp: MB speed is fixed to the figure speed; speed="%s" is not supported.', speedParam);   % no silent override
+        rwF = obj.ResponseWindow;                                         % condition matrices per speed
+        spF = fieldnames(rwF); spF = spF(startsWith(string(spF), "Speed"));   % Speed1, Speed2, ...
+        fieldName = spF{mbSpeedIndex(spF, rwF)};                          % field at the figure speed (500 px/s)
     case "MBR"
         if speedParam == "max"; fieldName = 'Speed1'; else; fieldName = 'Speed2'; end
     case "SDGs"

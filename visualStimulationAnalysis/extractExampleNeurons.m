@@ -357,7 +357,8 @@ function speedStr = resolveBestSpeed(obj, phyId)
     for iS = 1:numel(speedFields)                             % one speed field at a time
         allP(iS) = Stats.(speedFields{iS}).pvalsResponse(unitIdx); % pvalsResponse is what plotRaster's title itself displays
     end
-    [~, bestIdx] = min(allP);                                 % lowest p-value wins (matches extractStimData's selection)
+    bestIdx = mbSpeedIndex(speedFields, obj.ResponseWindow);  % figure speed (500 px/s), as extractStimData (2026-11-27)
+    assert(~isnan(allP(bestIdx)), 'resolveBestSpeed: no p-value at the figure speed.');   % unit must have a value there
     speedStr = extractAfter(speedFields{bestIdx}, "Speed");   % "Speed2" -> "2", the format plotRaster's 'speed' param expects
 end
 

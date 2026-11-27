@@ -25,6 +25,8 @@ function d = figureDesign()
 %     - Responsiveness = best condition (maxCategory), permutation p < 0.05,
 %       no FDR; units present throughout every compared block only.
 %     - Luminosity locked to 255 for MB and RG (the only stimuli with levels).
+%     - MB speed: 500 px/s (mbSpeedIndex). Recordings 49, 51, 53 also show 125 px/s;
+%       until 2026-11-27 each unit took the speed with the lower p (uncorrected).
 %
 %   Fields
 %     exps        recording list used by every figure
@@ -75,6 +77,7 @@ d.statsArgs = { ...
                                                                   % of the slowest TF (1/0.52 Hz); static = the longest
                                                                   % window inside every static phase (1000-1500 ms)
 
+d.mbSpeed    = mbSpeedIndex();                                    % MB figure speed (px/s), applied by every consumer via mbSpeedIndex
 d.lock       = @lockFor;                                          % per-stimulus Lock cell
 d.structPath = @(exps, stims) fullfile(d.paperFigs, ...
     sprintf('Ex_%d-%d_Combined_%s_analysisStruct.mat', exps(1), exps(end), strjoin(stims, '-')));  % AllExpAnalysis naming

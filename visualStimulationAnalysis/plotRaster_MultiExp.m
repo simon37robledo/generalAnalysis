@@ -543,9 +543,9 @@ if forloop
            
             % --- General response p-values (StatisticsPerNeuron) ---
             if (stimType == "MB" || stimType == "MBR") && params.speed == "best"
-                % BEST-SPEED: mirror AllExpAnalysis — take the minimum p across
-                % all Speed* fields, and record each neuron's winning speed so
-                % its PSTH is built from that speed's trials.
+                % "best" = the figure speed (mbSpeedIndex), mirroring AllExpAnalysis;
+                % each neuron's speed index is stored so its PSTH is built from
+                % that speed's trials. (Before 2026-11-27: lowest p per neuron.)
                 spFields = fieldnames(Stats);                            % all stat sub-fields
                 spFields = spFields(startsWith(string(spFields), "Speed")); % keep Speed1, Speed2, ...
                 nSp      = numel(spFields);                              % number of speed conditions
@@ -561,8 +561,9 @@ if forloop
                     end
                     Cspeed{k}   = NeuronResp.(spFields{k}).C;            % onsets/params for this speed
                 end
-                [pvals, bestSp] = min(pSpeed, [], 2);                    % best (lowest) p and its speed per neuron
-                pvals           = pvals(:)';                             % row vector (matches downstream usage)
+                kFig            = mbSpeedIndex(spFields, NeuronResp);    % figure speed (500 px/s if two), as AllExpAnalysis (2026-11-27)
+                bestSp          = repmat(kFig, size(pSpeed, 1), 1);      % every neuron at that speed (no lowest-p choice)
+                pvals           = pSpeed(:, kFig)';                      % its p-values, row vector (matches downstream usage)
                 expBestSpeed{s} = bestSp(:)';                            % store winning speed index per neuron
                 expSpeedC{s}    = Cspeed;                                % store all speeds' condition matrices
                 C               = Cspeed{1};                             % representative C (col names / fallback)
@@ -1154,7 +1155,7 @@ if forloop
                     % Grid-tested MB: baseline | from the preferred-cell crossing,
                     % on the preferred direction's crossing trials (gridAlignedMR).
                     [MRhist, baseRatesU] = gridAlignedMR(expStats{s}, u, goodU(:, u), ...
-                        p_sort.t, lockedPreBase, windowTotal - lockedPreBase);  % [nSel x windowTotal]
+                        p_sort.t, lockedPreBase, windowTotal - lockedPreBase, expRespWin{s});  % [nSel x windowTotal], figure speed
                     if params.zScore
                         bMean = mean(baseRatesU);                        % across-trial baseline mean (all trials)
                         bStd  = std(baseRatesU);                         % across-trial baseline SD (all trials)

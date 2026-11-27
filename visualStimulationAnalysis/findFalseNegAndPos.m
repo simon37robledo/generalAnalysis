@@ -189,7 +189,7 @@ for e = uex(:)'
             Stats = obj.StatisticsPerNeuron;                % loads cache (identical to the raster's source)
             ps    = obj.dataObj.convertPhySorting2tIc(obj.spikeSortingFolder);
             phy   = ps.phy_ID(string(ps.label') == 'good'); % good-unit Phy IDs (order matches stats vectors)
-            [pv, zv] = extractPZ(Stats, st, useTtest);      % per good-unit p and ZScoreU (MB = min across speeds); p-field matches the raster
+            [pv, zv] = extractPZ(Stats, st, useTtest, obj.ResponseWindow);   % per good-unit p and ZScoreU (MB at the figure speed); p-field matches the raster
             statMap(statKey(st,e)) = struct('phy', phy(:), 'p', pv(:), 'z', zv(:));
         catch ME
             fprintf('  exp %d %s: stats unavailable (%s)\n', e, st, ME.message);
@@ -317,9 +317,10 @@ function obj = buildObj(NP, stim)
     end
 end
 
-function [p, z] = extractPZ(Stats, stim, useTtest)
+function [p, z] = extractPZ(Stats, stim, useTtest, rw)
 % extractPZ  Per good-unit p-value and ZScoreU for a stimulus.
-%   MB/MBR: minimum p across speeds (matches AllExpAnalysis), z at that speed.
+%   MB/MBR: p and z at the figure speed (mbSpeedIndex; matches AllExpAnalysis).
+%   rw = the object's ResponseWindow (speed of each Speed* field).
 %   useTtest selects the p-value FIELD so it matches the one the raster used to
 %   label neurons: pValTTest when true, pvalsResponse when false.
     if nargin < 3, useTtest = false; end                    % default: permutation-test p (pvalsResponse)
@@ -336,8 +337,8 @@ function [p, z] = extractPZ(Stats, stim, useTtest)
                     P(:,k) = Stats.(spF{k}).(pField)(:);
                     Z(:,k) = Stats.(spF{k}).ZScoreU(:);
                 end
-                [p, idx] = min(P, [], 2);                    % best speed per neuron
-                z = Z(sub2ind(size(Z), (1:size(Z,1))', idx));% z at the winning speed
+                k = mbSpeedIndex(spF, rw);                   % figure speed (500 px/s if two), as AllExpAnalysis
+                p = P(:, k); z = Z(:, k);                    % p and z at that speed, every unit
             end
         case "SDGs", p = Stats.Static.(pField)(:); z = Stats.Static.ZScoreU(:);
         case "SDGm", p = Stats.Moving.(pField)(:); z = Stats.Moving.ZScoreU(:);

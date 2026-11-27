@@ -1,7 +1,7 @@
 %% FIGURE 2 — Spatial tuning of moving-ball (MB) vs static-ball (SB, rect grid) responses
 % Units: responsive (permutation p < 0.05) AND present in both the MB and SB blocks, read
-% from the Figure 1 statistics caches (run Fig1_MBvsRG.m first). MB uses, per unit,
-% the speed with the lowest p, as in Figure 1.
+% from the Figure 1 statistics caches (run Fig1_MBvsRG.m first). MB uses the figure speed
+% (mbSpeedIndex, 500 px/s), as in Figure 1.
 % Index: L_amplitude_diff on 9x9 grid maps of the receptive field, split half
 % (MB preferred direction chosen on odd repetitions and the index measured on
 % even, and vice versa; SB averaged over the same halves).

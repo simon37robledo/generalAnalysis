@@ -4,7 +4,7 @@ function T = getUnitRFCentres(exList, params)
 %   T = getUnitRFCentres(exList)
 %
 %   Uses the cached receptive fields of CalculateReceptiveFields (moving ball: 9x9 session, each unit
-%   at its Figure-1 speed = lowest p; static ball: rectGrid ON maps), white luminance only, exactly as
+%   at the figure speed, mbSpeedIndex = 500 px/s; static ball: rectGrid ON maps), white luminance only, exactly as
 %   SpatialTuningIndex loads them (its local loadRF / keepLuminance / toGrid are reproduced below; any
 %   change there must be copied here). Map = RF minus its shuffle, block-averaged to 9x9 cells.
 %   MB maps are averaged over directions (a latency shift along the motion direction cancels between
@@ -34,7 +34,7 @@ for ex = exList
             Stats = obj.StatisticsPerNeuron;                       % Figure-1 statistics (bare call: default parameters)
             spF = fieldnames(Stats); spF = spF(startsWith(string(spF), "Speed"));   % Speed1, Speed2, ...
             allP = cell2mat(cellfun(@(f) Stats.(f).pvalsResponse(:), spF', 'UniformOutput', false));   % [units x speeds]
-            [~, bestSpeed] = min(allP, [], 2);                     % Figure-1 rule: speed with the lowest p, per unit
+            bestSpeed = repmat(mbSpeedIndex(spF, obj.ResponseWindow), size(allP, 1), 1);   % figure speed (500 px/s if two), every unit
         else
             obj = rectGridAnalysis(NP);                            % static ball (rectangle grid)
             bestSpeed = [];                                        % no speeds

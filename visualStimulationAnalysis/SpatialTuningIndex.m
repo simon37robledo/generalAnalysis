@@ -6,7 +6,7 @@ arguments
     params.topPercent double        = 10
     params.overwrite  logical       = false
     params.statType   string        = "maxPermuteTest"
-    params.speed      double        = 1     % unused for selection: MB speed is chosen per neuron as in Figure 1 (lowest p)
+    params.speed      double        = 1     % unused for selection: MB speed = the figure speed (mbSpeedIndex, 500 px/s)
     params.splitHalf  logical       = true  % tuning index by split half: MB preferred direction chosen on one half of the
                                             % repetitions, index measured on the other half (and vice versa, averaged);
                                             % RG index averaged over the same two halves so both stimuli carry equal noise
@@ -265,7 +265,7 @@ if ~goto_plot
                 end
 
                 % Same unit selection as Figure 1 (AllExpAnalysis/extractStimData):
-                % MB takes, per neuron, the speed with the lowest p; a unit counts
+                % MB takes the figure speed (mbSpeedIndex, 500 px/s); a unit counts
                 % only if present throughout the stimulus block (all MB speeds).
                 switch stimType
                     case "linearlyMovingBall"
@@ -273,7 +273,8 @@ if ~goto_plot
                             'Exp %d: MB statistics are not the spatial-grid design; rerun Figure 1 first.', ex);  % Figure 1 cache
                         spF   = fieldnames(Stats); spF = spF(startsWith(string(spF), "Speed"));  % Speed1, Speed2, ...
                         allP  = cell2mat(cellfun(@(f) Stats.(f).pvalsResponse(:), spF', 'UniformOutput', false));  % [nUnits x nSpeeds]
-                        [pvals, bestSpeed] = min(allP, [], 2);                % lowest p and its speed, per unit
+                        bestSpeed = repmat(mbSpeedIndex(spF, obj_s.ResponseWindow), size(allP, 1), 1);   % figure speed (500 px/s if two), every unit
+                        pvals     = allP(sub2ind(size(allP), (1:size(allP, 1))', bestSpeed));        % p at that speed
                         present = statPresence(Stats, "MB", "");              % present during every speed's block
                     otherwise
                         pvals     = Stats.pvalsResponse(:);                   % flat struct (RG)
@@ -416,7 +417,7 @@ if ~goto_plot
             end
 
             % Receptive fields of ALL good units (all repetitions); for MB each
-            % unit's RF comes from its Figure-1 speed (lowest p).
+            % unit's RF comes from the figure speed (mbSpeedIndex).
             S_rf = loadRF(obj, stimType, "all", bestSpeed_all{s}, numel(phy_IDg), params.lumValue);   % white only
 
             % ----------------------------------------------------------

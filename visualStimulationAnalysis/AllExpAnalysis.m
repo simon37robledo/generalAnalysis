@@ -1970,12 +1970,13 @@ function [z, p, spkR, spkDiff, dRate, present] = extractStimData(stats, vsObj, s
                 present = present & subTmp.present(:);                      % present in this speed's block too
             end
 
-            % Select the speed with the lowest p-value for each neuron.
-            % NOTE: with two speeds this choice uses all trials, so dRate (itself
-            % cross-validated within a speed) inherits a mild speed-selection bias;
-            % recordings with a single speed are unaffected.
-            [p, bestIdx] = min(allP, [], 2);
-            nNeurons = size(allP, 1);
+            % Figure speed (2026-11-27, user): 500 px/s in the two-speed recordings
+            % 49, 51, 53, every unit at that speed. Replaces the per-unit lowest p
+            % across speeds, which was uncorrected for the two tries.
+            nNeurons = size(allP, 1);                                   % units
+            kFig     = mbSpeedIndex(speedFields, rw);                   % field at the figure speed (1 if one speed)
+            bestIdx  = repmat(kFig, nNeurons, 1);                       % same speed for every unit
+            p        = allP(:, kFig);                                   % p-values at that speed
             linIdx   = sub2ind(size(allP), (1:nNeurons)', bestIdx);
             z        = allZ(linIdx);
             spkR     = allR(linIdx);

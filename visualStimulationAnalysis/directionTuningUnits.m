@@ -10,7 +10,7 @@ function T = directionTuningUnits(vsObj, stim, params)
 %     MB   - 300 ms window from the ball crossing the unit's RF grid cell
 %            (cached spatial-grid statistics, ObsDiff). The cell is chosen on
 %            the response AVERAGED OVER DIRECTIONS, so the choice does not
-%            favour any direction; speed = the Figure 1 speed (lowest p).
+%            favour any direction; speed = the figure speed (mbSpeedIndex, 500 px/s).
 %     SDGm - first SDGWindows(2) ms after motion onset (one period of the
 %            slowest temporal frequency), vs the blank pre-trial baseline of
 %            the same length capped by the ITI; temporal frequencies pooled.
@@ -62,7 +62,8 @@ switch stim
     case "MB"
         spF  = fieldnames(Stats); spF = spF(startsWith(string(spF), "Speed"));   % Speed1, Speed2, ...
         allP = cell2mat(cellfun(@(f) Stats.(f).pvalsResponse(:), spF', 'UniformOutput', false));  % [nU x nSpeeds]
-        [pResp, bestSp] = min(allP, [], 2);                        % Figure 1 rule: lowest-p speed per unit
+        bestSp = repmat(mbSpeedIndex(spF, vsObj.ResponseWindow), nU, 1);   % figure speed (500 px/s if two), every unit
+        pResp  = allP(sub2ind(size(allP), (1:nU)', bestSp));        % p at that speed
         present = statPresence(Stats, "MB", "");                   % present in every speed's block
     case "SDGm"
         pResp   = Stats.Moving.pvalsResponse(:);                   % drifting-phase p-values

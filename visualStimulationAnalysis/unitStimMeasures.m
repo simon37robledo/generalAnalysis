@@ -6,8 +6,8 @@ function M = unitStimMeasures(NP, stim)
 %
 %   One row per good unit, in the order every statistic uses:
 %   phyID, unitIdx, p, responsive (p < 0.05), present, z (ZScoreU),
-%   dRate (DeltaRateCV, spikes/s). MB takes, per unit, the speed with the lowest p
-%   (Figure 1 rule) and requires presence during every speed's block.
+%   dRate (DeltaRateCV, spikes/s). MB takes the figure speed (mbSpeedIndex, 500 px/s)
+%   and requires presence during every speed's block.
 %   Returns an empty table when the stimulus was not recorded.
 
 ctor = struct('MB', @linearlyMovingBallAnalysis, 'RG', @rectGridAnalysis, 'SDGm', @StaticDriftingGratingAnalysis, ...
@@ -26,7 +26,8 @@ switch stim
         P = cell2mat(cellfun(@(x) S.(x).pvalsResponse(:), f', 'UniformOutput', false));   % [units x speeds]
         Z = cell2mat(cellfun(@(x) S.(x).ZScoreU(:),       f', 'UniformOutput', false));
         D = cell2mat(cellfun(@(x) S.(x).DeltaRateCV(:),   f', 'UniformOutput', false));
-        [p, b] = min(P, [], 2); li = sub2ind(size(P), (1:size(P,1))', b);   % lowest-p speed per unit
+        b = mbSpeedIndex(f, o.ResponseWindow);                    % figure speed (500 px/s if two), every unit
+        p = P(:, b); li = sub2ind(size(P), (1:size(P,1))', repmat(b, size(P,1), 1));   % p and linear index at that speed
         z = Z(li); dr = D(li); pres = statPresence(S, "MB", "");   % values at that speed; presence in all speeds
     case {"SDGm", "SDGs"}
         fn = 'Moving'; if stim == "SDGs", fn = 'Static'; end       % grating phase
