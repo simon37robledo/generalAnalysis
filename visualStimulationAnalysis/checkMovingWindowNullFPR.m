@@ -32,13 +32,17 @@ arguments
     params.perRateInChunk double = 5            % neurons per rate inside one simulated recording
     params.nBoot double = 2000                  % sign-flip permutations per test
     params.alpha double = 0.05                  % responsiveness threshold (p < alpha)
-    params.lock cell = {"luminosities", 255}    % Figure 1 Lock for both stimuli
+    params.lock cell = {"luminosities", 255}    % MB Lock only (Figure 1: white); the RG Lock is rgLock below
     params.slideWin double = 250                % Figure 1 durationWindow = BaseRespWindow (ms)
     params.gridWin double = 300                 % GridAnalysisWindow used by StatisticsPerNeuron:154
     params.gridSize double = 9                  % 9 x 9 grid, as in StatisticsPerNeuron:154
     params.rgWin double = 300                   % RG response (from onset) and baseline window: BaseRespWindow forced to 300 in grid mode
     params.seed double = 1                      % RNG seed for reproducibility
     params.selfTest logical = true              % check vectorised grid null against production loop
+    params.speedIdx double = 1                  % MB speed condition simulated (Speed<k> of ResponseWindow; 2026-11-27)
+    params.mbArgs cell = {}                     % extra linearlyMovingBallAnalysis arguments, e.g. the central-trajectory
+                                                %   size/speed block: {'MultipleOffsets', false, 'Multiplesizes', true}
+    params.rgLock cell = {"luminosities", 255}  % RG Lock (separate from the MB lock, which may lock MB-only factors)
 end
 
 rng(params.seed);                                                  % reproducible simulation
@@ -47,12 +51,13 @@ rng(params.seed);                                                  % reproducibl
 % 1. Real trial layouts (cached ResponseWindow, bare call = load only)
 % =========================================================================
 NP   = loadNPclassFromTable(expNum);                               % recording object
-vsMB = linearlyMovingBallAnalysis(NP);                             % moving-ball analysis object
+vsMB = linearlyMovingBallAnalysis(NP, params.mbArgs{:});          % moving-ball analysis object (default: the 9x9 session)
 rwMB = vsMB.ResponseWindow;                                        % cached MB response-window struct
-assert(isfield(rwMB, 'Speed1'), 'Recording %d has no MB Speed1.', expNum);   % MB layout required
+spF  = sprintf('Speed%d', params.speedIdx);                        % simulated speed condition (default Speed1)
+assert(isfield(rwMB, spF), 'Recording %d has no MB %s.', expNum, spF);   % MB layout required
 
-CMB       = rwMB.Speed1.C;                                         % [nTrials x (1+nParams)] MB conditions
-stimDurMB = round(rwMB.Speed1.stimDur);                            % MB response length, round(effectiveStimDur) as in BuildBurstMatrix
+CMB       = rwMB.(spF).C;                                          % [nTrials x (1+nParams)] MB conditions
+stimDurMB = round(rwMB.(spF).stimDur);                             % MB response length, round(effectiveStimDur) as in BuildBurstMatrix
 [keepMB, catMB] = applyCategoryFocus(CMB, rwMB.colNames{1}(5:end), "all", params.lock);  % same focus call as StatisticsPerNeuron
 keptMB          = find(keepMB);                                    % trials surviving the lock
 [catMBs, ordMB] = sort(catMB);                                     % contiguous category blocks (StatisticsPerNeuron focus block)
@@ -69,7 +74,7 @@ rwRG = vsRG.ResponseWindow;                                        % cached RG r
 CRG       = rwRG.C;                                                % RG conditions
 stimDurRG = round(rwRG.stimDur);                                   % full RG stimulus length (reported only)
 assert(params.rgWin <= stimDurRG, 'rgWin exceeds the RG stimulus duration.');  % fixed window must fit in the stimulus
-[keepRG, catRG] = applyCategoryFocus(CRG, rwRG.colNames{1}(5:end), "all", params.lock);  % same focus as production
+[keepRG, catRG] = applyCategoryFocus(CRG, rwRG.colNames{1}(5:end), "all", params.rgLock);  % same focus as production (RG lock)
 assert(numel(catRG) == sum(keepRG), 'RG catID is not one entry per kept trial.');  % alignment invariant
 catRGs = sort(catRG);                                              % category of each kept trial, block-sorted
 cntRG  = accumarray(catRGs, 1);                                    % trials per RG category
@@ -80,11 +85,11 @@ nTrRG  = numel(catRGs);                                            % number of s
 
 % --- Grid crossing times on the MB trials (StatisticsPerNeuronSpatialGrid:84-118, 166) ---
 gp.GridSize = params.gridSize;                                     % only field computeBallGridCrossings reads
-[crossF, ~, validG] = computeBallGridCrossings(vsMB, 1, gp);      % [nTrials x nCells] crossing frames, [nCells x nDirs] validity
+[crossF, ~, validG] = computeBallGridCrossings(vsMB, params.speedIdx, gp);  % this speed; [nTrials x nCells] crossing frames, [nCells x nDirs] validity
 assert(size(crossF, 1) == size(CMB, 1), 'Grid crossings and C are not row-aligned.');  % alignment invariant
 nFr = vsMB.VST.nFrames;                                            % frames per (speed, offset, direction)
 if ndims(nFr) == 3                                                 % multi-speed layout
-    nFr = reshape(nFr(1, :, :), size(nFr, 2), size(nFr, 3));       % Speed1 slice [nOffsets x nDirs]
+    nFr = reshape(nFr(params.speedIdx, :, :), size(nFr, 2), size(nFr, 3));   % this speed's slice [nOffsets x nDirs]
 end
 uDirAll = unique(CMB(:, 2));                                       % direction levels (C column 2)
 uOffAll = unique(CMB(:, 3));                                       % offset levels (C column 3)
@@ -92,7 +97,7 @@ nFrTrial = zeros(size(CMB, 1), 1);                                 % frames of e
 for t = 1:size(CMB, 1)                                             % per-trial frame-count lookup (SpatialGrid:100-104)
     nFrTrial(t) = nFr(uOffAll == CMB(t, 3), uDirAll == CMB(t, 2)); % frames for this trial's offset x direction
 end
-msPerFrame = rwMB.Speed1.stimDur ./ nFrTrial;                      % ms per frame per trial (SpatialGrid:107)
+msPerFrame = rwMB.(spF).stimDur ./ nFrTrial;                       % ms per frame per trial (SpatialGrid:107), this speed
 crossMs    = (crossF(rowMB, :) - 1) .* msPerFrame(rowMB);          % crossing time in ms, simulated-trial order (SpatialGrid:166)
 [~, ~, dirIdx] = unique(CMB(rowMB, 2));                            % direction index of each simulated MB trial
 nCells = size(crossF, 2);                                          % number of grid cells

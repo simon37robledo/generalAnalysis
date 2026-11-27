@@ -89,6 +89,9 @@ arguments (Input)
     params.SDGWindows     = []      % [static moving] response windows (ms) for StaticDriftingGrating;
                                     % [] = BaseRespWindow for both phases. Each window is capped at its
                                     % phase duration; the blank baseline is min(window, ITI-100).
+    params.cacheTag       = ""      % suffix of the cache file name (StatisticsPerNeuron_<tag>.mat); "" = the
+                                    % figure cache. Required for any Lock other than the figure lock
+                                    % {"luminosities",255} (or {}), so a side analysis never overwrites a figure cache.
 
 end
 
@@ -152,8 +155,32 @@ end
 defaults   = obj.StatisticsPerNeuron(returnDefaults=true);         % every param at its default value
 calledBare = computationParamsMatch(defaults, params);             % true iff no param differs from its default
 
-if isfile(obj.getAnalysisFileName) && ~params.overwrite
-    cached = load(obj.getAnalysisFileName);                        % peek at the saved result
+% -------------------------------------------------------------------------
+% Cache file (2026-11-27). The figures use one cache per stimulus object, with
+% Lock {} or {"luminosities",255}. Any other Lock (e.g. black ball, one size)
+% must write a separately named cache (cacheTag), or it would overwrite the
+% figure cache that every paper figure reads.
+% -------------------------------------------------------------------------
+cacheFile = obj.getAnalysisFileName;                               % <analysis folder>\StatisticsPerNeuron.mat
+params.cacheTag = string(params.cacheTag);                         % accept char or string
+assert(isscalar(params.cacheTag), 'StatisticsPerNeuron: cacheTag must be a single string.');   % one suffix
+if strlength(params.cacheTag) > 0
+    assert(isvarname(char("x" + params.cacheTag)), ...
+        'StatisticsPerNeuron: cacheTag "%s" must contain only letters, digits and underscores.', params.cacheTag);  % safe file name
+    [cDir, cBase, cExt] = fileparts(cacheFile);                    % split folder, name and extension (touches only the file name)
+    cacheFile = fullfile(cDir, [cBase '_' char(params.cacheTag) cExt]);   % e.g. StatisticsPerNeuron_lum1.mat
+end
+isFigureLock = isempty(params.Lock) || ...                         % no lock (stimuli without levels), or
+    (numel(params.Lock) == 2 && strcmpi(string(params.Lock{1}), "luminosities") && ...
+     isequal(double(params.Lock{2}), 255));                        % the figure lock: white only
+if ~isFigureLock && strlength(params.cacheTag) == 0
+    error('StatisticsPerNeuron:lockNeedsCacheTag', ...
+        ['StatisticsPerNeuron: Lock differs from the figure lock {"luminosities",255} but cacheTag is empty; ', ...
+         'this would overwrite the figure cache %s. Pass cacheTag="<suffix>".'], cacheFile);   % fail loudly
+end
+
+if isfile(cacheFile) && ~params.overwrite
+    cached = load(cacheFile);                                      % peek at the saved result
     % A bare call skips the params check, so it must refuse a cache written by
     % older statistics code instead of silently returning outdated p-values.
     cachedVersion = 1;                                             % caches without the field predate versioning
@@ -208,7 +235,7 @@ if params.SpatialGridMode && isequal(obj.stimName, 'linearlyMovingBall')
         results.gridParams = results.params;                        % keep the grid function's own settings
     end
     results.params = params;                                        % full params for computationParamsMatch
-    save(obj.getAnalysisFileName, '-struct', 'results');            % one cache file per stimulus object
+    save(cacheFile, '-struct', 'results');                          % one cache file per stimulus object (and cacheTag)
     return
 end
 
@@ -246,7 +273,7 @@ if isempty(goodU)
     warning('%s has no somatic neurons, skipping experiment.\n', obj.dataObj.recordingName);
     S        = buildEmptyStruct(obj, responseParams);  % consistent empty output struct
     S.params = params;
-    save(obj.getAnalysisFileName, '-struct', 'S');
+    save(cacheFile, '-struct', 'S');                               % figure cache, or the tagged one
     results = S;
     return
 end
@@ -1091,7 +1118,7 @@ end % end condition loop
 
 % --- Save and return ---
 fprintf('Saving results to file.\n');
-save(obj.getAnalysisFileName, '-struct', 'S');
+save(cacheFile, '-struct', 'S');                                   % figure cache, or the tagged one (cacheTag)
 results = S;
 
 end % end main function
@@ -1139,6 +1166,12 @@ function tf = computationParamsMatch(pSaved, pNew)
 %   only non-computational flags are ignored. isequaln handles NaN and the
 %   nested cells in CategoryLevels/Lock.
     ignore = {'overwrite', 'inputParams', 'returnDefaults'};      % flags that don't affect the result
+    % cacheTag (added 2026-11-27) only names the file: caches written before it
+    % existed are untagged figure caches, so a missing field counts as "".
+    if ~isfield(pSaved, 'cacheTag'), pSaved.cacheTag = ""; end    % pre-cacheTag cache = untagged
+    if ~isfield(pNew,   'cacheTag'), pNew.cacheTag   = ""; end    % same for the requested params
+    pSaved.cacheTag = string(pSaved.cacheTag);                    % char and string compare equal
+    pNew.cacheTag   = string(pNew.cacheTag);
     fn = union(fieldnames(pSaved), fieldnames(pNew));             % all fields on either struct
     tf = true;                                                    % assume match until proven otherwise
     for i = 1:numel(fn)

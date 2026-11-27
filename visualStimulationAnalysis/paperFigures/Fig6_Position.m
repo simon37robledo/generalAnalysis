@@ -48,6 +48,20 @@ fig = figure('Position', [100 100 900 1250]); ax = axes(fig);
 plotTestForest(ax, F, xlim=[-1 1], xlabel='\rho_w: within-recording rank correlation with atlas position [95% CI]', fontSize=6.5);
 title(ax, 'Response vs atlas position, all stimuli (axes are not AP/ML/DV)');
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'position_rho_forest.jpg']), 'Resolution', 300);
+% Same forest split in two for the slides (2026-11-26, user): balls (MB, SB) and the other stimuli (MBR, MG, SG).
+% Rows, p and q are copied from F unchanged: q stays the BH value over the full 45-test family.
+splitSets = {["MB", "SB"], ["MBR", "MG", "SG"]};                  % stimulus groups (paper names, as in F.group)
+splitTags = ["balls", "other"];                                   % file-name tags
+splitTitles = ["Ball responses vs atlas position (axes are not AP/ML/DV)", ...
+    "Bar and grating responses vs atlas position (axes are not AP/ML/DV)"];   % panel titles
+assert(sum(ismember(F.group, [splitSets{:}])) == height(F), 'Fig6_Position: a forest row belongs to no split set.');   % every row lands in one panel
+for k = 1:numel(splitSets)
+    Fs = F(ismember(F.group, splitSets{k}), :);                   % rows of this stimulus group, order kept
+    fig = figure('Position', [100 100 900 140 + 30 * height(Fs)]); ax = axes(fig);   % height scales with the row count
+    plotTestForest(ax, Fs, xlim=[-1 1], xlabel='\rho_w: within-recording rank correlation with atlas position [95% CI]', fontSize=9);   % larger text than the combined forest (read on a slide)
+    title(ax, splitTitles(k));                                    % group title
+    exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'position_rho_forest_' char(splitTags(k)) '.jpg']), 'Resolution', 300);   % fig6_position_rho_forest_balls/_other.jpg
+end
 
 %% Panel: unit maps per animal (MB z-score; grey = not responsive); descriptive
 fig = figure('Position', [100 100 1500 700]); tl = tiledlayout(2, numel(anAll), 'TileSpacing', 'compact');

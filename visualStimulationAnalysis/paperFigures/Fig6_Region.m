@@ -48,9 +48,9 @@ for s = stims
     meas(end+1) = struct('prefix', plotLab(s) + ": delta rate", 'T', r, 'y', r.dRate, 'binary', false);   %#ok<SAGROW>
 end
 % MB - SB z: units present in both blocks and responsive to either (as Figure 1)
-mb = M(M.stim == "MB", {'exp','phyID','animal','reg','z','responsive','present'});
-rg = M(M.stim == "RG", {'exp','phyID','z','responsive','present'});
-rg.Properties.VariableNames(3:5) = {'zRG', 'respRG', 'presRG'};   % explicit names (no join suffixes)
+mb = M(M.stim == "MB", {'exp','phyID','animal','reg','z','responsive','present','dRate'});   % dRate: split-half delta rate (within-region test below)
+rg = M(M.stim == "RG", {'exp','phyID','z','responsive','present','dRate'});
+rg.Properties.VariableNames(3:6) = {'zRG', 'respRG', 'presRG', 'dRateRG'};   % explicit names (no join suffixes)
 J = innerjoin(mb, rg, 'Keys', {'exp','phyID'});                   % pair by key, never by row
 J = J(J.present & J.presRG & (J.responsive | J.respRG), :);       % OR-set, present in both
 meas(end+1) = struct('prefix', "MB - SB z", 'T', J, 'y', J.z - J.zRG, 'binary', false);
@@ -249,6 +249,77 @@ fig = figure('Position', [100 100 820 330]); ax = axes(fig);
 plotTestForest(ax, F, xlim=[-1 1], xlabel='\rho_w: within-recording rank correlation with atlas depth, aDVR units only [95% CI]');
 title(ax, 'Depth inside the aDVR');
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_depth_within_aDVR.jpg']), 'Resolution', 300);
+
+%% MB > SB WITHIN each region (2026-11-26, user: does the Figure 1 result hold inside the aDVR and other regions?)
+% Units of J (present in both blocks, responsive to either, as Figure 1). Per unit: MB minus SB, for z and the
+% split-half delta rate. One-sample hierarchical bootstrap of the mean difference (hierBootMatchFreq: data, nrep,
+% ANIMAL, INSERTION), two-tailed p = 2 x smaller tail, as Figure 1 (bootstrapPairDifference). A region is tested
+% if it has >= 2 animals and >= 3 recordings; "All atlas units" is the reference (Figure 1 on the atlas animals).
+% BH over the regions x 2 measures (reference row excluded). Leave-one-animal-out: rerun without each animal.
+% Placed last with its own seed, so every earlier panel and table keeps its random draws.
+rng(26);                                                          % own seed for this block
+nBootW = 1e5;                                                     % bootstrap replicates (as the Figure 1 panels)
+regW = ["All atlas units", regAll];                               % reference row, then every region (Unlabelled included as a group)
+measW = ["z", "delta rate"];                                      % the two Figure 1 measures
+assert(height(J) == height(unique(J(:, {'exp','phyID'}))), 'Fig6_Region: duplicate (exp, phyID) rows in the MB/SB join.');   % one row per unit
+wt = table();                                                     % one row per region x measure
+for r = regW
+    if r == "All atlas units", sel = true(height(J), 1); else, sel = J.reg == r; end   % units of this group
+    for m = measW
+        if m == "z", y = J.z - J.zRG; else, y = J.dRate - J.dRateRG; end   % per-unit MB minus SB
+        ok = sel & ~isnan(y);                                     % units with both values
+        an = J.animal(ok); ex = J.exp(ok); v = y(ok);             % data of this test
+        nAn = numel(unique(an)); nRec = numel(unique(ex));        % animals and recordings
+        row = struct('region', r, 'measure', m, 'n', sum(ok), 'nRec', nRec, 'nAnimals', nAn, 'mean', mean(v), ...
+            'ciLo', NaN, 'ciHi', NaN, 'p', NaN, 'loaoSame', NaN, 'loaoN', NaN, 'note', "");   % defaults (untested)
+        if nAn >= 2 && nRec >= 3                                  % testable group
+            [~, ~, ai] = unique(an);                              % animal index (level 1)
+            b = hierBootMatchFreq(v, nBootW, ai, ex);             % bootstrap means: data, nrep, ANIMAL, INSERTION (exp is globally unique)
+            row.ciLo = prctile(b, 2.5); row.ciHi = prctile(b, 97.5);   % 95% CI
+            row.p = min(1, 2 * min(mean(b <= 0), mean(b >= 0)));  % two-tailed p (smaller tail doubled)
+            sgn = 0; same = 0; anU = unique(an);                  % leave-one-animal-out counters
+            for a = anU'
+                kk = an ~= a;                                     % drop this animal
+                if numel(unique(an(kk))) < 2, continue; end        % one animal left: not a hierarchical test
+                [~, ~, ak] = unique(an(kk));                      % animal index without it
+                bk = hierBootMatchFreq(v(kk), 1e4, ak, ex(kk));   % 10k replicates per LOAO run
+                pk = min(1, 2 * min(mean(bk <= 0), mean(bk >= 0)));   % p without this animal
+                sgn = sgn + 1; same = same + (pk < 0.05 && sign(mean(bk)) == sign(row.mean));   % runs that stay significant in the same direction
+            end
+            row.loaoSame = same; row.loaoN = sgn;                 % e.g. 3/3
+        else
+            row.note = sprintf('%d animals, %d recordings', nAn, nRec);   % reason (plotTestForest prefixes "not tested:")
+            warning('Fig6Region:withinUntested', 'MB vs SB within %s (%s): %s.', r, m, row.note);   % explicit
+        end
+        wt = [wt; struct2table(row)];                             %#ok<AGROW>
+    end
+end
+okW = ~isnan(wt.p) & wt.region ~= "All atlas units";              % BH family: tested regions only
+wt.qBH = nan(height(wt), 1); wt.qBH(okW) = bhAdjust(wt.p(okW));   % Benjamini-Hochberg over regions x measures
+disp(wt);
+writetable(wt, fullfile(d.paperFigs, 'Fig6_region_MBvsSB_within.csv'));   % supplementary table
+% Panel: forest of the mean MB - SB per region, one tile per measure (only tested groups drawn with a CI)
+fig = figure('Position', [100 100 1000 760]); tl = tiledlayout(2, 1, 'TileSpacing', 'compact');   % measures stacked (readable on a slide)
+for m = measW
+    w = wt(wt.measure == m, :);                                   % rows of this measure
+    txt = strings(height(w), 1);                                  % annotation per row
+    for i = 1:height(w)
+        if isnan(w.p(i)), continue; end                           % untested: plotTestForest prints the note
+        q = ""; if ~isnan(w.qBH(i)), q = sprintf(', q = %.2g', w.qBH(i)); end   % reference row has no q
+        txt(i) = sprintf('%.2f [%.2f, %.2f], p = %s%s, LOAO %d/%d, %d an', w.mean(i), w.ciLo(i), w.ciHi(i), ...
+            formatPValue(w.p(i)), q, w.loaoSame(i), w.loaoN(i), w.nAnimals(i));   % numbers shown on the panel (unit and recording counts in the CSV)
+    end
+    est = w.mean; est(isnan(w.p)) = NaN;                          % untested rows: no point estimate drawn
+    F = table(w.region, est, w.ciLo, w.ciHi, txt, w.note, 'VariableNames', {'label', 'est', 'lo', 'hi', 'txt', 'note'});   % input of plotTestForest
+    lim = max(abs([F.est; F.lo; F.hi]), [], 'omitnan') * 1.15;    % symmetric x range
+    ax = nexttile(tl);
+    xl = 'z_{MB} - z_{SB} [95% CI]'; if m == "delta rate", xl = '\Delta rate MB - SB (spk/s) [95% CI]'; end   % axis label with units
+    plotTestForest(ax, F, xlim=[-lim lim], xlabel=xl, textWidth=1.6, fontSize=9);   % larger text for the slide
+    xticks(ax, 'auto'); tk = xticks(ax);                          % automatic ticks (only 0 was labelled otherwise)
+    xticks(ax, tk(tk >= -lim & tk <= lim));                       % ticks only under the data range, not under the text column
+    title(ax, "MB minus SB within each region: " + m);
+end
+exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_MBvsSB_within.jpg']), 'Resolution', 300);
 
 %% Local functions
 function T = labelRegions(T, longNames, shortNames)
