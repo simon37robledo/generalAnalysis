@@ -43,6 +43,8 @@ arguments
     params.mbArgs cell = {}                     % extra linearlyMovingBallAnalysis arguments, e.g. the central-trajectory
                                                 %   size/speed block: {'MultipleOffsets', false, 'Multiplesizes', true}
     params.rgLock cell = {"luminosities", 255}  % RG Lock (separate from the MB lock, which may lock MB-only factors)
+    params.excludeOnsetsMs double = []          % MB onsets (ms) dropped from the GRID test only (as StatisticsPerNeuron
+                                                %   ExcludeOnsetsMs; 2026-11-29, SA5 trials with pre-onset diode activity)
 end
 
 rng(params.seed);                                                  % reproducible simulation
@@ -106,6 +108,25 @@ nCells = size(crossF, 2);                                          % number of g
 halfMB = 2 - mod(repmat((1:tcMB)', nCatMB, 1), 2);                 % 1 = odd repetition, 2 = even repetition
 halfRG = 2 - mod(repmat((1:tcRG)', nCatRG, 1), 2);                 % same for RG
 
+% --- Grid-test trials: all simulated MB trials, minus any excluded onsets ---
+keepG = true(nTrMB, 1);                                            % default: every MB trial enters the grid test
+if ~isempty(params.excludeOnsetsMs)
+    [dMin, iRow] = min(abs(CMB(rowMB, 1) - params.excludeOnsetsMs(:)'), [], 1);   % nearest simulated trial of each onset
+    assert(all(dMin < 1), '%d excluded onsets match no MB trial.', sum(dMin >= 1));   % every listed onset must be found
+    assert(numel(unique(iRow)) == numel(iRow), 'Two excluded onsets match the same trial.');   % one onset per trial
+    keepG(iRow) = false;                                           % drop them from the grid test
+    fprintf('Grid test: %d of %d MB trials excluded.\n', sum(~keepG), nTrMB);   % report the reduced layout
+end
+dirG  = dirIdx(keepG);                                             % direction of each grid-test trial
+halfG = halfMB;                                                    % default: the halves used before this option (identical results)
+if ~all(keepG)
+    halfG = zeros(sum(keepG), 1);                                  % reduced layout: odd/even repetition within each direction
+    for d = 1:max(dirG)
+        idx = find(dirG == d);                                     % kept trials of this direction
+        halfG(idx) = 2 - mod((1:numel(idx))', 2);                  % 1 = odd, 2 = even repetition
+    end
+end
+
 info = struct('expNum', expNum, 'nCatMB', nCatMB, 'tcMB', tcMB, 'stimDurMB', stimDurMB, ...
     'nCatRG', nCatRG, 'tcRG', tcRG, 'stimDurRG', stimDurRG, 'nCells', nCells);  % layout summary
 fprintf('Layout exp %d: MB %d cats x %d trials, %d ms | RG %d cats x %d trials, %d ms | grid %d cells\n', ...
@@ -145,18 +166,19 @@ for k = 1:nChunks                                                  % one simulat
 
     % ---- (b) MB spatial grid (StatisticsPerNeuronSpatialGrid:151-201) ----
     gridDiff = buildGridDiff(Mr, mean(Mb(:, :, end-params.gridWin+1:end), 3), crossMs, params.gridWin);  % [trials x cells x neurons]
-    signsGrid = cell(1, max(dirIdx));                              % one sign matrix per direction, drawn as in SpatialGrid:244
-    for d = 1:max(dirIdx)                                          % draw in direction order
-        signsGrid{d} = 2 * randi(2, sum(dirIdx == d), params.nBoot) - 3;  % +-1 per trial and permutation
+    gridDiff = gridDiff(keepG, :, :);                              % grid-test trials only (all, unless onsets are excluded)
+    signsGrid = cell(1, max(dirG));                                % one sign matrix per direction, drawn as in SpatialGrid:244
+    for d = 1:max(dirG)                                            % draw in direction order
+        signsGrid{d} = 2 * randi(2, sum(dirG == d), params.nBoot) - 3;  % +-1 per trial and permutation
     end
-    P(3, cols) = gridSignFlip(gridDiff, dirIdx, validG, signsGrid);% grid p-values
-    Dlt(2, cols) = splitHalfDelta(permute(gridDiff, [1 3 2]), dirIdx, halfMB);  % split-half over cell x direction
+    P(3, cols) = gridSignFlip(gridDiff, dirG, validG, signsGrid);  % grid p-values
+    Dlt(2, cols) = splitHalfDelta(permute(gridDiff, [1 3 2]), dirG, halfG);  % split-half over cell x direction
 
     if params.selfTest && k == 1                                   % once: vectorised grid null == production loop
         nTest = min(50, params.nBoot);                             % short test run
         sub   = cellfun(@(s) s(:, 1:nTest), signsGrid, 'UniformOutput', false);  % same signs for both versions
-        tic; [~, nLoop, oLoop] = gridSignFlipLoop(gridDiff, dirIdx, validG, sub); tLoop = toc;  % production-style loop, timed
-        [~, nVec, oVec] = gridSignFlip(gridDiff, dirIdx, validG, sub);  % vectorised version
+        tic; [~, nLoop, oLoop] = gridSignFlipLoop(gridDiff, dirG, validG, sub); tLoop = toc;  % production-style loop, timed
+        [~, nVec, oVec] = gridSignFlip(gridDiff, dirG, validG, sub);  % vectorised version
         % Compare the null and observed values (not p): summation order differs,
         % so exact ties in nullMax >= obs could flip by floating-point rounding.
         assert(max(abs(nLoop(:) - nVec(:))) < 1e-9 && max(abs(oLoop - oVec)) < 1e-9, ...

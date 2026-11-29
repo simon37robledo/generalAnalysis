@@ -236,7 +236,18 @@ colorbarLimsRG = vsRe.PlotReceptiveFields(exNeurons=15, allStimParamsCombined=fa
 % highest MB z: rec 74 phy 292 (PV140, index 3.77, z 34.9, preferred direction 180 deg = down, RF
 % right of centre). The legend must say "strongest unit by this rule". Replaces rec 74 phy 727
 % (median rule, too sparse) and rec 75 phy 66 (RF in the screen corner).
-NP = loadNPclassFromTable(74);                                    % MB example recording
-vs = linearlyMovingBallAnalysis(NP);
-vs.plotRaster('exNeuronsPhyID', 292, 'overwrite', true, 'MergeNtrials', 2, 'PaperFig', true, OneLuminosity='white', OneDirection='down', bin=20)
-colorbarLims = vs.PlotReceptiveFields('exNeurons', 8, 'overwrite', true, 'OneDirection', 'down', 'OneLuminosity', 'white', 'PaperFig', true);   % phy 292: good-unit position 8 (checked 2026-11-07)
+% 2026-11-29 (user, after the supervisor's question on the bouts in the raw traces): rec 74 is the most rhythmic
+% of the 44 Pogona recordings (rhythmicityCheck), so both examples are re-selected with the same rules among
+% units with below-median stimulus-period rhythmicity (S < 2.20; scratch selectLowRhythmExamples.m,
+% Fig2_examples_lowRhythm_20261129.mat). Location example: rec 90 (PV51) phy 745 (index 9.28, z 10.2, down).
+NP = loadNPclassFromTable(90);                                    % MB location example recording
+vs = linearlyMovingBallAnalysis(NP);                              % its 9x9 MB session
+vs.plotRaster('exNeuronsPhyID', 745, 'overwrite', true, 'MergeNtrials', 2, 'PaperFig', true, OneLuminosity='white', OneDirection='down', bin=20)   % raster, preferred direction
+colorbarLims = vs.PlotReceptiveFields('exNeurons', 13, 'overwrite', true, 'OneDirection', 'down', 'OneLuminosity', 'white', 'PaperFig', true);   % phy 745: good-unit position 13 (checked 2026-11-29)
+% Stripe example: among MB stripe units with >= the median number of stimulus-period spikes in their best
+% stripe direction (251, white trials, 500 px/s), the highest stripe score, below-median rhythmicity:
+% rec 69 (PV132) phy 570 (score 2.93, p = 0.002, best direction up). Was rec 74 phy 403.
+NP = loadNPclassFromTable(69);                                    % MB stripe example recording
+vs = linearlyMovingBallAnalysis(NP);                              % its 9x9 MB session
+vs.plotRaster('exNeuronsPhyID', 570, 'overwrite', true, 'MergeNtrials', 2, 'PaperFig', true, OneLuminosity='white', OneDirection='up', bin=20)   % raster, best stripe direction
+colorbarLims = vs.PlotReceptiveFields('exNeurons', 71, 'overwrite', true, 'OneDirection', 'up', 'OneLuminosity', 'white', 'PaperFig', true);   % phy 570: good-unit position 71 (checked 2026-11-29)

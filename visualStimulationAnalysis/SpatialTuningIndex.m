@@ -1385,6 +1385,8 @@ if params.plot
         for axk = findobj(fig, 'Type', 'axes')'                    % every axes of the figure
             tl = string(axk.XTickLabel);                           % stimulus names on this axes
             if any(tl == "MB") && any(tl == "SB")                   % per-stimulus panel (the diff panel is labelled MB - SB)
+                yl = ylim(axk);                                    % current y range
+                if yl(1) >= 0, ylim(axk, [-0.06 * diff(yl), yl(2)]); end   % line at 0 inside the plot, its label clear of the tick labels (2026-11-28)
                 yline(axk, 0, '--', 'shuffled map', 'Color', [0.4 0.4 0.4], 'FontSize', 6, ...
                     'LabelHorizontalAlignment', 'left', 'LabelVerticalAlignment', 'bottom');   % null reference
             end

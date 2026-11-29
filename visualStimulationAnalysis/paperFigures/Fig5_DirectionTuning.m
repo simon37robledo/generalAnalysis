@@ -210,9 +210,8 @@ tl  = tiledlayout(fig, 1, 2, 'TileSpacing', 'compact');
 pax = polaraxes(tl); pax.Layout.Tile = 1; hold(pax, 'on');        % polar tuning curve
 rr  = max(mR, 0);                                                 % negatives clamped to 0, as in the DSI
 polarplot(pax, [uD; uD(1)], [rr; rr(1)], 'k-o', 'LineWidth', 1.5, 'MarkerFaceColor', 'k');   % closed tuning curve
-for k = 1:numel(uD)
-    polarplot(pax, [uD(k) uD(k)], max(mR(k) + [-1 1] * sR(k), 0), 'k-', 'LineWidth', 1);     % +/- SEM
-end
+% No +/- SEM spokes here (2026-11-28, supervisor: the short black lines beyond the dots were
+% confusing); the SEM is shown in the linear tuning curve on the right.
 polarplot(pax, [ex1.prefDir ex1.prefDir], [0 max(rr)], 'r-', 'LineWidth', 2);              % vector-sum preferred direction
 pax.ThetaZeroLocation = 'top'; pax.ThetaDir = 'counterclockwise'; % MB phi: 0 = up, pi/2 = left
 pax.ThetaTick = rad2deg(uD'); pax.ThetaTickLabel = cellstr(lab);  % one tick per tested direction

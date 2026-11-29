@@ -94,6 +94,12 @@ arguments
                                                     %   which builds part of an A > B difference into the unit set.
                                                     %   All outputs get an '_allPresent' suffix (never overwrite
                                                     %   the main run). The fraction panel is unaffected.
+    params.excludeTrials    cell            = {}    % Trial-exclusion sensitivity (2026-11-29): N x 3 rows
+                                                    %   {expNum, stimulus key ('MB'), onsets (ms)}; those trials are
+                                                    %   dropped before the test (StatisticsPerNeuron ExcludeOnsetsMs,
+                                                    %   grid test only). Requires exclusionTag.
+    params.exclusionTag     string          = ""    % Suffix of the tagged stats caches and of every output
+                                                    %   ('_<tag>'), so the main run is never overwritten.
     params.presence (1,1) string {mustBeMember(params.presence, ["allBlocks","perStimulus"])} = "allBlocks"
                                                     % Unit presence (2026-11-18, sensitivity analysis):
                                                     %   "allBlocks"   units present during EVERY compared block,
@@ -326,6 +332,17 @@ switch mode
 end
 if params.allPresentUnits                                       % selection-free run: separate cache, panels and struct
     nameOfFile = strrep(nameOfFile, '.mat', '_allPresent.mat');  % figTag and the analysis struct inherit the suffix
+end
+if ~isempty(params.excludeTrials)                               % trial-exclusion sensitivity run
+    assert(size(params.excludeTrials, 2) == 3, 'AllExpAnalysis: excludeTrials must be N x 3 {expNum, stimKey, onsetsMs}.');   % row format
+    assert(strlength(params.exclusionTag) > 0 && isvarname(char("x" + params.exclusionTag)), ...
+        'AllExpAnalysis: excludeTrials needs exclusionTag (letters, digits, underscores).');   % never write to the main outputs
+    assert(mode == 1, 'AllExpAnalysis: excludeTrials is implemented for across-stimulus comparisons (mode 1) only.');   % only mode 1 passes the experiment
+    missing = setdiff([params.excludeTrials{:, 1}], expList);   % listed recordings outside this run
+    assert(isempty(missing), 'AllExpAnalysis: excludeTrials lists recordings not in expList: %s', mat2str(missing));   % catch typos
+    nameOfFile = strrep(nameOfFile, '.mat', ['_' char(params.exclusionTag) '.mat']);   % separate cache, panels and struct
+else
+    assert(strlength(params.exclusionTag) == 0, 'AllExpAnalysis: exclusionTag given without excludeTrials.');   % tag alone would mislabel a main run
 end
 isPerStim = params.presence == "perStimulus";                   % unpaired, per-block presence (sensitivity analysis)
 if isPerStim
@@ -720,7 +737,7 @@ if runLoop
                 key   = objKeys{k};
                 vsObj = vsObjs(key);
                 sp    = specByKey(key);
-                statsByKey(key) = runStimStats(vsObj, params, sp.catLevels, sp.lock, key);
+                statsByKey(key) = runStimStats(vsObj, params, sp.catLevels, sp.lock, key, ex);   % ex: for trial exclusions
                 vsObjs(key) = vsObj;
             end
 
@@ -1853,7 +1870,7 @@ function fName = levelToFieldName(catName, value)
 end
 
 
-function stats = runStimStats(vsObj, params, catLevels, lockSpec, objKey)   % + focus args + object key
+function stats = runStimStats(vsObj, params, catLevels, lockSpec, objKey, ex)   % + focus args + object key (+ experiment)
     assert(isa(vsObj, 'handle'), 'runStimStats:notHandle', ...
         'Analysis object must be a handle class for in-place mutation.');
 
@@ -1862,6 +1879,21 @@ function stats = runStimStats(vsObj, params, catLevels, lockSpec, objKey)   % + 
     segKeys = cellfun(@getObjKey, params.segmentStims,   'UniformOutput', false);  % objects tested in segments
     useOff  = ismember(objKey, offKeys);                     % ON + OFF windows for this object
     useSeg  = ismember(objKey, segKeys);                     % equal segments for this object
+
+    % Trial exclusion (sensitivity runs only): listed (experiment, object) pairs
+    % drop their trials and read/write a tagged stats cache; all others use the
+    % figure cache unchanged
+    exclArgs = {};                                           % main runs: no extra arguments
+    if ~isempty(params.excludeTrials)
+        assert(nargin >= 6, 'runStimStats: excludeTrials needs the experiment number.');   % only mode 1 passes it
+        row = find([params.excludeTrials{:, 1}] == ex & strcmp(params.excludeTrials(:, 2)', objKey));   % this recording and object
+        assert(numel(row) <= 1, 'runStimStats: experiment %d / %s is listed twice in excludeTrials.', ex, objKey);   % one row each
+        if ~isempty(row) && ~isempty(params.excludeTrials{row, 3})
+            exclArgs = {'ExcludeOnsetsMs', params.excludeTrials{row, 3}, 'cacheTag', params.exclusionTag};   % tagged cache, never the figure one
+            fprintf('Experiment %d %s: excluding %d trials (cache tag %s).\n', ex, objKey, ...
+                numel(params.excludeTrials{row, 3}), params.exclusionTag);   % report each exclusion
+        end
+    end
 
     vsObj.ResponseWindow( ...                                % Step 1: response traces + condition matrix
         'overwrite',      params.overwriteResponse, ...
@@ -1891,7 +1923,8 @@ function stats = runStimStats(vsObj, params, catLevels, lockSpec, objKey)   % + 
         'nSegments',       params.nSegments, ...             % passed for every object so cached params stay identical
         'SDGWindows',      params.sdgWindows, ...            % SDG per-phase windows (ignored by other objects; passed to all)
         'CategoryLevels',  catLevels, ...                    % focus: factors kept separate
-        'Lock',            lockSpec);                        % focus: locked factor values
+        'Lock',            lockSpec, ...                     % focus: locked factor values
+        exclArgs{:});                                        % trial exclusion + tagged cache (empty in main runs)
 end
 
 

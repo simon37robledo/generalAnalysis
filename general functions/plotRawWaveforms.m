@@ -299,17 +299,5 @@ end
 
 end % main function
 
-
-%% =========================================================================
-function [counts, bin_centers] = computeACG(spike_times_samples, fs, win_ms, bin_ms)
-st_ms       = spike_times_samples / fs * 1000;
-edges       = -win_ms : bin_ms : win_ms;
-bin_centers = edges(1:end-1) + bin_ms / 2;
-counts      = zeros(1, numel(bin_centers));
-for i = 1:numel(st_ms)
-    diffs    = st_ms - st_ms(i);
-    diffs(i) = NaN;
-    diffs    = diffs(diffs > -win_ms & diffs < win_ms);
-    counts   = counts + histcounts(diffs, edges);
-end
-end
+% computeACG moved to its own file (general functions/computeACG.m, 2026-11-28) so that
+% rhythmicityCheck can reuse it; same output, faster (lag-wise instead of spike-wise loop).

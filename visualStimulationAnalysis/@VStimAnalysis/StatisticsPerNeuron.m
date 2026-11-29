@@ -92,6 +92,9 @@ arguments (Input)
     params.cacheTag       = ""      % suffix of the cache file name (StatisticsPerNeuron_<tag>.mat); "" = the
                                     % figure cache. Required for any Lock other than the figure lock
                                     % {"luminosities",255} (or {}), so a side analysis never overwrites a figure cache.
+    params.ExcludeOnsetsMs = []     % onsets (ms) of trials dropped before the test (sensitivity analyses, e.g.
+                                    % SA5 MB trials with diode activity before onset); [] = all trials.
+                                    % Grid test (SpatialGridMode) only; requires cacheTag.
 
 end
 
@@ -178,6 +181,16 @@ if ~isFigureLock && strlength(params.cacheTag) == 0
         ['StatisticsPerNeuron: Lock differs from the figure lock {"luminosities",255} but cacheTag is empty; ', ...
          'this would overwrite the figure cache %s. Pass cacheTag="<suffix>".'], cacheFile);   % fail loudly
 end
+if isempty(params.ExcludeOnsetsMs)                                 % any empty input
+    params.ExcludeOnsetsMs = [];                                   % becomes the default [] (0x0), as in old caches
+else
+    params.ExcludeOnsetsMs = sort(double(params.ExcludeOnsetsMs(:)));   % one shape and order, so saved and requested params compare equal
+end
+if ~isempty(params.ExcludeOnsetsMs) && strlength(params.cacheTag) == 0
+    error('StatisticsPerNeuron:excludeNeedsCacheTag', ...
+        ['StatisticsPerNeuron: ExcludeOnsetsMs drops trials but cacheTag is empty; ', ...
+         'this would overwrite the figure cache %s. Pass cacheTag="<suffix>".'], cacheFile);   % never write a trial subset to the figure cache
+end
 
 if isfile(cacheFile) && ~params.overwrite
     cached = load(cacheFile);                                      % peek at the saved result
@@ -227,7 +240,8 @@ if params.SpatialGridMode && isequal(obj.stimName, 'linearlyMovingBall')
         GridAnalysisWindow = 300, ...
         MinTrialsPerCell   = 3, ...
         ApplyFDR           = params.ApplyFDR, ...
-        Lock               = params.Lock);                          % same trial lock as the standard path
+        Lock               = params.Lock, ...                       % same trial lock as the standard path
+        ExcludeOnsetsMs    = params.ExcludeOnsetsMs);               % trials dropped before the test ([] = none)
     if isempty(results)                                             % recording without somatic units
         results = buildEmptyStruct(obj, obj.ResponseWindow);        % consistent empty output struct
     end
@@ -250,6 +264,8 @@ if isequal(obj.stimName, 'linearlyMovingBall') && params.MovingWindowPVal && ~is
            'is invalid (~100% false positives under H0). Use SpatialGridMode=true, ', ...
            'or durationWindow=[] for the full-duration mean.']);   % fail loudly instead of producing invalid p-values
 end
+assert(isempty(params.ExcludeOnsetsMs), 'StatisticsPerNeuron:excludeGridOnly', ...
+    'StatisticsPerNeuron: ExcludeOnsetsMs is implemented for the grid test (SpatialGridMode, moving ball) only.');   % not silently ignored here
 
 
 % -------------------------------------------------------------------------
@@ -1172,6 +1188,9 @@ function tf = computationParamsMatch(pSaved, pNew)
     if ~isfield(pNew,   'cacheTag'), pNew.cacheTag   = ""; end    % same for the requested params
     pSaved.cacheTag = string(pSaved.cacheTag);                    % char and string compare equal
     pNew.cacheTag   = string(pNew.cacheTag);
+    % ExcludeOnsetsMs (added 2026-11-29): caches written before it used every trial.
+    if ~isfield(pSaved, 'ExcludeOnsetsMs'), pSaved.ExcludeOnsetsMs = []; end   % pre-option cache = no exclusion
+    if ~isfield(pNew,   'ExcludeOnsetsMs'), pNew.ExcludeOnsetsMs   = []; end   % same for the requested params
     fn = union(fieldnames(pSaved), fieldnames(pNew));             % all fields on either struct
     tf = true;                                                    % assume match until proven otherwise
     for i = 1:numel(fn)

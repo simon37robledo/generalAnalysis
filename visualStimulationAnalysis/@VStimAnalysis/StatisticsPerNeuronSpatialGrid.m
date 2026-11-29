@@ -27,6 +27,7 @@ arguments (Input)
     params.MinTrialsPerCell   = 3       % minimum trials per cell×direction×factor level
     params.ApplyFDR           = false   % Benjamini-Hochberg FDR correction reduces the number of false positives.
     params.Lock               = {}      % {name,value,...} keep only trials with these factor values; {} = all trials
+    params.ExcludeOnsetsMs    = []      % onsets (ms) of trials to drop (sensitivity analyses); [] = none
 end
 
 % No caching here: the only caller, StatisticsPerNeuron, checks its params
@@ -109,11 +110,28 @@ for s = 1:nSpeeds
     % Lock filter: keep only trials matching the locked factor values, using the
     % same helper as StatisticsPerNeuron so both tests select identical trials
     % -------------------------------------------------------------------------
-    if ~isempty(params.Lock)
+    if ~isempty(params.Lock) || ~isempty(params.ExcludeOnsetsMs)
         assert(size(crossingFrame, 1) == size(C, 1), ...
             'Grid crossings (%d rows) and C (%d rows) are not row-aligned.', ...
             size(crossingFrame, 1), size(C, 1));                    % alignment invariant before subsetting
-        keepMask = applyCategoryFocus(C, responseParams.colNames{1}(5:end), "all", params.Lock);  % locked trials
+        keepMask = true(size(C, 1), 1);                              % start from every trial
+        if ~isempty(params.Lock)
+            keepMask = applyCategoryFocus(C, responseParams.colNames{1}(5:end), "all", params.Lock);  % locked trials
+        end
+        if ~isempty(params.ExcludeOnsetsMs)
+            % Match each listed onset to exactly one trial of this speed (onsets are the
+            % same synced times as C(:,1), so they agree to well under 1 ms)
+            [dMin, iRow] = min(abs(C(:, 1) - params.ExcludeOnsetsMs(:)'), [], 1);   % nearest trial of each listed onset
+            inSpeed = dMin < 1;                                      % listed onsets that belong to this speed's trials
+            assert(numel(unique(iRow(inSpeed))) == sum(inSpeed), ...
+                'ExcludeOnsetsMs: two listed onsets match the same trial.');   % one onset per trial
+            if nSpeeds == 1
+                assert(all(inSpeed), 'ExcludeOnsetsMs: %d of %d listed onsets match no trial (nearest %.1f ms away).', ...
+                    sum(~inSpeed), numel(inSpeed), max(dMin));       % with one speed every listed onset must be found
+            end
+            keepMask(iRow(inSpeed)) = false;                         % drop the listed trials
+            fprintf('ExcludeOnsetsMs dropped %d of %d trials for %s.\n', sum(inSpeed), size(C, 1), fieldName);  % report the exclusion
+        end
         C                  = C(keepMask, :);                         % conditions of kept trials
         trialTimes         = trialTimes(keepMask);                   % onsets of kept trials
         crossingFrame      = crossingFrame(keepMask, :);             % crossings of kept trials
@@ -131,7 +149,7 @@ for s = 1:nSpeeds
             validGridPerDir(:, d)   = any(~isnan(crossingFrame(inDir, :)), 1)';  % cell crossed at least once
             nTrialsPerCellDir(:, d) = sum(~isnan(crossingFrame(inDir, :)), 1)';  % crossings per cell
         end
-        fprintf('Lock kept %d trials for %s.\n', nTrials, fieldName);  % report the lock effect
+        fprintf('Lock/exclusion kept %d trials for %s.\n', nTrials, fieldName);  % report the lock and exclusion effect
     end
 
     % Dwell time in ms per trial per cell (per-trial frame rate)
