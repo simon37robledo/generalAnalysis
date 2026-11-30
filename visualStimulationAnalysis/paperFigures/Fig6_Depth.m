@@ -74,7 +74,9 @@ u5 = innerjoin(u5, D(:, {'exp','phyID','animal','depthUm'}), 'Keys', {'exp','phy
 tests = runTest(tests, "MB: DSI above chance", u5, u5.DSIcorr);
 tests = runTest(tests, "MB: direction-selective (yes/no)", u5, double(u5.pDSI < 0.05));
 % Spatial tuning index and stripe RFs (Figure 2 table)
-L2 = load('W:\Large_scale_mapping_NP\lizards\Combined_lizard_analysis\Ex_40-97_SpatialTuningIndex_linearlyMovingBall-rectGrid_RF_prefDir_allResp_splitHalf_presence.mat', 'tbl');
+L2 = load('W:\Large_scale_mapping_NP\lizards\Combined_lizard_analysis\Ex_40-97_SpatialTuningIndex_linearlyMovingBall-rectGrid_RF_prefDir_allResp_splitHalf_presence.mat', 'tbl', 'stripeMBRatioThr');   % Figure 2 table and its MB stripe calibration
+assert(isfield(L2, 'stripeMBRatioThr') && abs(L2.stripeMBRatioThr - figureDesign().stripeMBRatioThr) < 1e-12, ...
+    'Figure 2 cache has MB stripes without the empirical threshold (before 2026-11-29): rerun Fig2_SpatialTuning first.');   % calibrated MB stripes only (fail loudly)
 t2 = L2.tbl(L2.tbl.onOff == 1 & L2.tbl.sizeIdx == 1 & L2.tbl.lumValue == 255, :);   % white only (errors on a pre-fix cache)
 t2.exp = str2double(string(t2.experimentNum));                   % numeric recording ID (categorical -> value)
 for st = ["linearlyMovingBall", "rectGrid"]

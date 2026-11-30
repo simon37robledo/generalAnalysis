@@ -97,6 +97,9 @@ fprintf('Loaded %s\n', fullPath);
 if ~ismember('isStripe', tbl.Properties.VariableNames)
     error('Cached table lacks stripe columns. Re-run SpatialTuningIndex with detectStripe=true.');
 end
+assert(isfield(S, 'stripeMBRatioThr') && abs(S.stripeMBRatioThr - figureDesign().stripeMBRatioThr) < 1e-12, ...
+    'analyzeStripeNeurons:stripeCalibration', ['%s holds MB stripes without the empirical threshold (cache from before ' ...
+    '2026-11-29): rerun Fig2_SpatialTuning.'], fullPath);           % never report the uncalibrated MB stripes
 
 % Apply the same condition filter that SpatialTuningIndex uses for plotting
 if ~ismember('lumValue', tbl.Properties.VariableNames)          % cache from before the luminance fix (index 1 = black there)
@@ -824,10 +827,11 @@ assert(all(isfinite(ratioS), 'all'), 'analyzeStripeNeurons: non-finite per-direc
 assert(isequal(bestColS, mbAll.stripeBestDir), ...
     'analyzeStripeNeurons: stripeDirScores disagree with stripeBestDir.');   % same maps as the stripe test
 isStrS     = mbAll.isStripe;                                     % stripe units (after exclusionList)
-nBelow     = sum(isStrS & max(ratioS, [], 2) <= 1);              % stripe units whose best map is not above the 95th percentile
+thrMB      = figureDesign().stripeMBRatioThr;                    % MB score threshold (empirical calibration, 2026-11-29; 1 = pixel test)
+nBelow     = sum(isStrS & max(ratioS, [], 2) <= thrMB);          % stripe units whose best map is not above the calibrated threshold
 if nBelow > 0                                                    % p < 0.05 (>= ties) vs percentile interpolation can differ at the margin
     warning('analyzeStripeNeurons:stripeBelowThr', ...
-        '%d stripe unit(s) have a best-direction ratio <= 1 (threshold vs p-value at the margin).', nBelow);
+        '%d stripe unit(s) have a best-direction ratio <= %.3f (threshold vs p-value at the margin).', nBelow, thrMB);
 end
 insS       = str2double(string(mbAll.experimentNum));            % insertion = recording number (globally unique)
 anS        = findgroups(string(mbAll.animal));                   % animal codes for the bootstrap
@@ -835,7 +839,7 @@ rngSaved   = rng;                                                % keep the stre
 rng(1, 'twister');                                               % reproducible bootstrap of this panel
 perDir = table();                                                % one row per direction
 for k = 1:nDS
-    above = ratioS(:, k) > 1;                                    % map k above the max-statistic threshold
+    above = ratioS(:, k) > thrMB;                                % map k above the calibrated MB threshold
     b     = hierBootMatchFreq(double(above), params.nBoot, anS, insS);   % (data, nrep, ANIMAL, INSERTION)
     perDir = [perDir; table(string(dirNamesS{k}), dirRefDeg(k), height(mbAll), numel(unique(anS)), numel(unique(insS)), ...
         sum(above), mean(above), prctile(b, 2.5), prctile(b, 97.5), sum(above & isStrS), ...
@@ -863,9 +867,9 @@ if params.plot
         swarmchart(ax1, k * ones(sum(isStrS), 1), ratioS(isStrS, k), 12, colS(aIdx(isStrS), :), 'filled', ...
             'XJitter', 'density', 'XJitterWidth', 0.6, 'MarkerEdgeColor', 'k', 'LineWidth', 0.3);   % stripe units: filled
     end
-    yline(ax1, 1, '--k', 'LineWidth', 0.8);                       % alpha = 0.05 max-statistic threshold
+    yline(ax1, thrMB, '--k', 'LineWidth', 0.8);                   % calibrated MB threshold (5% of non-responsive units pass)
     set(ax1, 'XTick', 1:nDS, 'XTickLabel', dirNamesS, 'XLim', [0.4 nDS+0.6], 'FontSize', 8, 'FontName', 'helvetica');
-    ylabel(ax1, 'Stripe score / null 95th pct');                 % ratio, 1 = threshold
+    ylabel(ax1, 'Stripe score / null 95th pct');                 % ratio; dashed = calibrated threshold
     xlabel(ax1, 'Ball direction');
     title(ax1, sprintf('MB, %d units (filled: %d stripe)', height(mbAll), sum(isStrS)), 'FontSize', 7, 'FontWeight', 'normal');
     ax2 = nexttile; hold(ax2, 'on');                              % tile 2: fraction above threshold
@@ -875,7 +879,7 @@ if params.plot
     fAll = zeros(numel(animalsS), nDS);                           % per-animal percentages (for the label height)
     for a = 1:numel(animalsS)                                     % per-animal fraction, for directional consistency
         inA = aIdx == a;                                          % this animal's units
-        fA  = 100 * mean(ratioS(inA, :) > 1, 1);                  % percent above threshold per direction
+        fA  = 100 * mean(ratioS(inA, :) > thrMB, 1);              % percent above the calibrated threshold per direction
         fAll(a, :) = fA;                                          % keep for the label height
         plot(ax2, (1:nDS) + (a - (numel(animalsS) + 1) / 2) * 0.05, fA, 'o', 'MarkerSize', 3, ...
             'MarkerFaceColor', colS(a, :), 'MarkerEdgeColor', 'none');   % small offset per animal

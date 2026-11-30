@@ -17,7 +17,9 @@ T = table(); PRall = table();                                     % tests and pe
 
 %% Pogona: the Figure 2 recordings and units
 exps = intersect(d.exps, [40:43, 49:54, 64:66, 68:85, 87:97]);    % 9x9 MB recordings (as Fig2_SpatialTuning.m)
-L2 = load('W:\Large_scale_mapping_NP\lizards\Combined_lizard_analysis\Ex_40-97_SpatialTuningIndex_linearlyMovingBall-rectGrid_RF_prefDir_allResp_splitHalf_presence.mat', 'tbl');
+L2 = load('W:\Large_scale_mapping_NP\lizards\Combined_lizard_analysis\Ex_40-97_SpatialTuningIndex_linearlyMovingBall-rectGrid_RF_prefDir_allResp_splitHalf_presence.mat', 'tbl', 'stripeMBRatioThr');   % Figure 2 table and its MB stripe calibration
+assert(isfield(L2, 'stripeMBRatioThr') && abs(L2.stripeMBRatioThr - figureDesign().stripeMBRatioThr) < 1e-12, ...
+    'Figure 2 cache has MB stripes without the empirical threshold (before 2026-11-29): rerun Fig2_SpatialTuning first.');   % calibrated MB stripes only (fail loudly)
 t2 = L2.tbl(L2.tbl.onOff == 1 & L2.tbl.sizeIdx == 1 & L2.tbl.lumValue == 255 & L2.tbl.stimulus == "linearlyMovingBall", :);   % white, ON, size 1, MB
 t2.exp = str2double(string(t2.experimentNum));                    % numeric recording ID (categorical -> value)
 t2 = t2(ismember(t2.exp, exps), {'exp','phyID','isStripe'});      % Figure 2 MB units

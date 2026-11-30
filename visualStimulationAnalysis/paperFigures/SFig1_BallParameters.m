@@ -215,6 +215,48 @@ for c = 1:size(comps, 1)
     close(fig);                                                   % only figures this script opened
 end
 
+%% 2b. Talk panel (supervisor 2026-11-28: balls on the axes): moving ball, BLACK minus white
+% Same paired units, bootstrap and seed as the BW_MB panels above; only the sign is flipped, so up =
+% the black ball drives the stronger response. A two-tailed p does not change with the sign (asserted).
+[J, frac] = pairLevels(U, "BW_MB", "white", "black", alpha);       % same pairing as the BW_MB panels
+anAll = unique(J.animal);                                         % animals, same colour order as above
+fig = figure('Position', [80 80 700 420], 'Color', 'w');          % two panels for one slide
+tl = tiledlayout(fig, 1, 2, 'TileSpacing', 'loose');              % delta rate | fraction responsive
+ax1 = nexttile(tl);                                               % panel 1: per-unit delta-rate difference
+v = J.dB - J.dA;                                                  % black - white split-half delta rate (spk/s)
+r = bootTest(v, J.animal, J.exp, anAll, nBoot, bootSeed);         % mean, 95% CI, two-tailed p
+rRef = T(T.comparison == "BW_MB" & T.measure == "deltaRate", :);  % white - black row reported above
+assert(height(rRef) == 1 && abs(r.p - rRef.p) < 1e-12 && abs(r.mean + rRef.mean) < 1e-12, ...
+    'SFig1_BallParameters: black - white delta rate is not the sign-flipped white - black result.');   % same test
+D = table(v, categorical(repmat("black - white", height(J), 1)), J.animal, J.exp, ...
+    'VariableNames', {'value','group','animal','insertion'});     % one dot per unit
+plotGroupSwarm(ax1, D, anAll = anAll, nBoot = nBoot, seed = bootSeed, minAnimals = 1, minRec = 2, ...
+    ylabel = 'Black − white \Delta rate (spikes/s)', clipPct = 99, shortLabels = true);   % same swarm as panel C
+yline(ax1, 0, 'k:');                                              % no difference
+set(ax1, 'XTickLabel', {''}, 'FontSize', 12);                     % the icons below replace the group label
+fprintf('Talk panel, black - white delta rate: %+.2f [%.2f, %.2f], p = %.3g (%d units)\n', r.mean, r.ciLo, r.ciHi, r.p, height(J));   % printed on the slide as text
+xl = xlim(ax1); yl = ylim(ax1);                                   % final axis limits for the icon positions
+ballIcon(ax1, xl(1) + 0.09 * diff(xl), yl(2) - 0.07 * diff(yl), 0); % black ball at the top: black stronger
+text(ax1, xl(1) + 0.17 * diff(xl), yl(2) - 0.07 * diff(yl), 'stronger', 'FontSize', 11);   % meaning of up
+ballIcon(ax1, xl(1) + 0.09 * diff(xl), yl(1) + 0.07 * diff(yl), 1); % white ball at the bottom: white stronger
+text(ax1, xl(1) + 0.17 * diff(xl), yl(1) + 0.07 * diff(yl), 'stronger', 'FontSize', 11);   % meaning of down
+ax2 = nexttile(tl);                                               % panel 2: fraction responsive per insertion
+Fl = [table(frac.fracA, repmat("white", height(frac), 1), frac.animal, frac.exp, frac.nPresent, 'VariableNames', {'value','lvl','animal','insertion','n'}); ...
+      table(frac.fracB, repmat("black", height(frac), 1), frac.animal, frac.exp, frac.nPresent, 'VariableNames', {'value','lvl','animal','insertion','n'})];   % white, then black
+Fl.group = categorical(Fl.lvl, ["white" "black"]);                % x order = white, black
+plotGroupSwarm(ax2, Fl, level = "insertion", anAll = anAll, nBoot = 1e4, seed = bootSeed, minAnimals = 1, minRec = 2, ...
+    connect = true, ylabel = 'Fraction responsive (per recording)', shortLabels = true);   % same as panel D
+r2 = bootTest(frac.fracB - frac.fracA, frac.animal, frac.exp, anAll, nBoot, bootSeed);   % black - white, per insertion
+rRef2 = T(T.comparison == "BW_MB" & T.measure == "fractionResponsive", :);   % white - black row reported above
+assert(height(rRef2) == 1 && abs(r2.p - rRef2.p) < 1e-12, 'SFig1_BallParameters: fraction p changed with the sign.');   % same test
+set(ax2, 'XTickLabel', {'', ''}, 'FontSize', 12);                 % the icons below replace the labels
+fprintf('Talk panel, black - white fraction responsive: %+.3f [%.3f, %.3f], p = %.3g (%d recordings)\n', r2.mean, r2.ciLo, r2.ciHi, r2.p, height(frac));   % printed on the slide
+yl = ylim(ax2);                                                   % icons just below the x axis
+ballIcon(ax2, 1, yl(1) - 0.09 * diff(yl), 1);                     % white ball under the white column
+ballIcon(ax2, 2, yl(1) - 0.09 * diff(yl), 0);                     % black ball under the black column
+exportgraphics(fig, fullfile(outDir, [figPre 'BW_MB_talk.jpg']), 'Resolution', 300);   % talk panel
+close(fig);                                                       % only figures this script opened
+
 %% 3. Size (B3, MBc, white, 500 px/s): slope per doubling and preferred size
 S3 = U(U.comparison == "Size_MBc", :);                            % size rows
 W3 = unstack(S3(:, {'exp','animal','phyID','level','z','dRate','p','present'}), {'z','dRate','p','present'}, 'level', ...
@@ -333,6 +375,14 @@ function lab = speedLabel(v)
 % "fast" for the Figure 1 speed (500 px/s), "slow" for 125 px/s.
 assert(isscalar(v) && ismember(v, [125 500]), 'SFig1_BallParameters: unexpected speed %s.', mat2str(v));   % known speeds only
 lab = "slow"; if v == 500, lab = "fast"; end
+end
+
+function ballIcon(ax, x, y, lum)
+% Draw a ball of luminance lum (0 black, 1 white) on a grey square (the grey visual field), unclipped.
+hold(ax, 'on');                                                   % keep the plotted data
+axis(ax, 'manual');                                               % freeze the limits: an icon outside the axes must not stretch them
+plot(ax, x, y, 's', 'MarkerSize', 22, 'MarkerFaceColor', [0.5 0.5 0.5], 'MarkerEdgeColor', 'none', 'Clipping', 'off');   % grey screen
+plot(ax, x, y, 'o', 'MarkerSize', 13, 'MarkerFaceColor', lum * [1 1 1], 'MarkerEdgeColor', lum * [1 1 1], 'Clipping', 'off');   % the ball
 end
 
 function [J, frac] = pairLevels(U, cmp, la, lb, alpha)

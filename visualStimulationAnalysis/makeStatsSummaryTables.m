@@ -13,6 +13,7 @@ function outPaths = makeStatsSummaryTables(params)
 %   Tables
 %     Fig1_MB_vs_SB_summary.csv                 group and paired-difference statistics
 %     Fig1_units_per_animal.csv                 recorded / responsive units per animal
+%     Fig1_units_per_recording.csv              the same counts per recording (2026-11-29)
 %     Fig1_delta_rate_per_animal.csv            per-animal medians of the delta rate
 %     Fig1_LOAO_delta_rate.csv                  leave-one-animal-out, delta rate
 %     Fig1_LOAO_zscore.csv                      leave-one-animal-out, z-score
@@ -130,6 +131,36 @@ outPaths{end+1} = writeTitledCsv(fullfile(params.outDir, 'Fig1_units_per_animal.
     'Figure 1 — Recorded and responsive units per animal', ...
     'Pooled fractions per animal (responsive / units present in both blocks); the statistics in the summary table use per-insertion fractions.', ...
     hdr, R, {mUnits, mTests});
+
+% =========================================================================
+% 2b. Units per recording (same counts as the per-animal table, one row per insertion)
+% =========================================================================
+assert(isfield(S, 'expList'), 'makeStatsSummaryTables: the Figure 1 struct has no expList.');   % needed for recording numbers
+EL.expList = S.expList;                                            % recording numbers, in insertion order
+insTR = double(string(TR.insertion));                              % insertion index of each TR row (categorical -> value)
+insTS = double(string(TSm.insertion));                             % insertion index of each analysed unit
+assert(isequal(unique(insTR)', 1:numel(EL.expList)), ...
+    'makeStatsSummaryTables: insertion indices are not 1..%d (expList).', numel(EL.expList));   % index -> recording map is valid
+Rr = strings(0, 7);                                                % one row per recording
+for k = 1:numel(EL.expList)
+    mb = TR(insTR == k & TR.stimulus == "MB", :);                  % MB row of this insertion
+    sb = TR(insTR == k & TR.stimulus == "RG", :);                  % SB row of this insertion
+    assert(height(mb) == 1 && height(sb) == 1, 'makeStatsSummaryTables: insertion %d needs one MB and one SB row.', k);   % layout
+    assert(mb.totalSomaticN == sb.totalSomaticN, 'makeStatsSummaryTables: insertion %d has different unit counts for MB and SB.', k);   % paired universe
+    Rr(end+1, :) = [EL.expList(k), mb.animal, mb.recordedSomaticN, mb.totalSomaticN, mb.respNeur, sb.respNeur, ...
+        sum(insTS == k)];                                          %#ok<AGROW>
+end
+tot = sum(double(Rr(:, 3:7)), 1);                                  % column totals
+totA = double(R(end, [3 4 5 6 7]));                                % totals of the per-animal table
+assert(isequal(tot, totA), 'makeStatsSummaryTables: per-recording totals %s differ from per-animal totals %s.', ...
+    mat2str(tot), mat2str(totA));                                  % both tables count the same units
+Rr(end+1, :) = ["Total", "", tot];                                 % totals row
+hdr = ["Recording","Animal","Somatic units recorded","Present in both blocks","MB-responsive","SB-responsive", ...
+       "Responsive to MB or SB"];
+outPaths{end+1} = writeTitledCsv(fullfile(params.outDir, 'Fig1_units_per_recording.csv'), ...
+    'Figure 1 — Recorded and responsive units per recording', ...
+    'Same units as the per-animal table; recording = experiment number in Experiment_Excel.xlsx.', ...
+    hdr, Rr, {mUnits, mTests});
 
 % =========================================================================
 % 3. Delta firing rate per animal

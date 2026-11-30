@@ -78,6 +78,10 @@ d.statsArgs = { ...
                                                                   % window inside every static phase (1000-1500 ms)
 
 d.mbSpeed    = mbSpeedIndex();                                    % MB figure speed (px/s), applied by every consumer via mbSpeedIndex
+d.stripeMBRatioThr = 1.1271139552;                                % MB stripe threshold (2026-11-29, user: empirical threshold): 95th
+                                                                  % percentile of score / own pixel-shuffle threshold over the 276
+                                                                  % non-responsive MB units (Fig2_SpatialTuning re-derives and asserts it),
+                                                                  % so 5% of non-responsive units pass the score test (pixel shuffle: 14%)
 d.lock       = @lockFor;                                          % per-stimulus Lock cell
 d.structPath = @(exps, stims) fullfile(d.paperFigs, ...
     sprintf('Ex_%d-%d_Combined_%s_analysisStruct.mat', exps(1), exps(end), strjoin(stims, '-')));  % AllExpAnalysis naming

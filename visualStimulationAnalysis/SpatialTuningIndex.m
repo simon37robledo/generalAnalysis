@@ -17,6 +17,8 @@ arguments
     params.lumValue   double        = 255   % luminance (pixel value) analysed; RFs are sliced to it on load
                                             % (a fixed index picked black in black+white recordings, see keepLuminance)
     params.nBoot      double        = 10000
+    params.bootSeed   double        = 0     % RNG seed set right before each pair's p-value bootstrap (2026-11-29: the p
+                                            % was unseeded and depended on what ran earlier in the session)
     params.yLegend    char          = 'Spatial Tuning Index'
     params.yMaxVis    double        = 1
     params.Alpha      double        = 0.4
@@ -87,7 +89,18 @@ arguments
                                            % baseline; p > 0.5 keeps near-threshold units out.
                                            % Same p source, presence rule, per-unit speed and
                                            % stripe settings; requires allResponsive=true.
+    params.stripeMBRatioThr double = 1     % MB stripe: score / the unit's 95th-percentile pixel-shuffle null must exceed this
+                                           % (1 = the pixel test alone). The pixel shuffle is too lenient for the smooth MB maps
+                                           % (14% of non-responsive units passed, 2026-11-29); Figure 2 passes the empirical value
+                                           % (figureDesign stripeMBRatioThr: 95th percentile of the non-responsive units' ratio).
+                                           % SB keeps the pixel test (calibrated: 4.7%). The raw flag is kept as isStripePixel.
+    params.stripeExampleKeys double = zeros(0, 2)   % [experiment phyID] rows: save these MB units' stripe maps and
+                                           % detection output (stripeExample_<exp>_<phy>.mat) for
+                                           % plotStripeDetectionSteps (2026-11-29). Display only.
+    params.stripeExampleDir  char = ''     % folder for those files (required when stripeExampleKeys is set)
 end
+assert(isempty(params.stripeExampleKeys) || (size(params.stripeExampleKeys, 2) == 2 && isfolder(params.stripeExampleDir)), ...
+    'SpatialTuningIndex: stripeExampleKeys needs [exp phyID] rows and an existing stripeExampleDir.');   % fail loudly
 
 % -------------------------------------------------------------------------
 % Parameter guards
@@ -171,6 +184,10 @@ nameOfFile   = sprintf('\\Ex_%d-%d_SpatialTuningIndex_%s%s%s%s%s%s%s_presence.ma
 if exist([saveDir nameOfFile], 'file') == 2 && ~params.overwrite
     S = load([saveDir nameOfFile]);
     if isequal(S.expList, exList)
+        cacheThr = 1; if isfield(S, 'stripeMBRatioThr'), cacheThr = S.stripeMBRatioThr; end   % caches before 2026-11-29: pixel test (1)
+        assert(abs(cacheThr - params.stripeMBRatioThr) < 1e-12, 'SpatialTuningIndex:stripeCalibration', ...
+            'Cache %s has MB stripe threshold %.4f, this call asks for %.4f: rerun with overwrite=true.', ...
+            nameOfFile, cacheThr, params.stripeMBRatioThr);       % never mix stripe definitions silently
         fprintf('Loading saved SpatialTuningIndex from:\n  %s\n', [saveDir nameOfFile]);
         tbl       = S.tbl;
         goto_plot = true;
@@ -701,7 +718,8 @@ if ~goto_plot
 
                    % Pre-allocate stripe result vectors (one value per neuron).
             % These will be appended to each table row in the si/li loop.
-            stripeIsAny      = false(nN, 1);  % does any direction pass?
+            stripeIsAny      = false(nN, 1);  % does any direction pass? (MB: also above stripeMBRatioThr)
+            stripeIsPixel    = false(nN, 1);  % pixel-shuffle test alone (before the MB calibration, 2026-11-29)
             stripeNPassDirs  = zeros(nN, 1);  % count of passing directions
             stripePassDirStr = repmat({''}, nN, 1);  % comma-separated passing dir indices
             stripeBestScore  = zeros(nN, 1);  % highest stripe score across dirs
@@ -711,7 +729,7 @@ if ~goto_plot
             maxDirStore      = 8;             % fixed column count for per-direction stripe columns (max directions in any recording: 8 in recs 1, 8)
             stripeDirScores  = nan(nN, maxDirStore);  % stripe score of every direction map (MB only; NaN-padded beyond nDir)
             stripeDirDeg     = nan(nN, maxDirStore);  % direction (deg) of each stripeDirScores column (MB only)
-            stripeNullThr    = nan(nN, 1);    % 95th percentile of the max-over-directions null (MB only)
+            stripeNullThr    = nan(nN, 1);    % 95th percentile of the null (MB: max over directions; SB: single map)
 
             if params.detectStripe
 
@@ -756,9 +774,11 @@ if ~goto_plot
                                 'diagonalDirection', params.stripeDiagonal, ... % accepted diagonal(s)
                                 'rngSeed',        42 + u);                      % reproducible surrogates per unit
 
-                            stripeIsAny(u)      = res.isStripe;                 % stripe at the best direction
-                            stripeNPassDirs(u)  = double(res.isStripe);         % one joint test per unit
-                            if res.isStripe
+                            stripeIsPixel(u)    = res.isStripe;                 % pixel test alone (raw flag)
+                            stripeIsAny(u)      = res.isStripe && ...
+                                res.stripeScore / prctile(res.nullScores, 95) > params.stripeMBRatioThr;   % calibrated MB stripe
+                            stripeNPassDirs(u)  = double(stripeIsAny(u));       % one joint test per unit
+                            if stripeIsAny(u)
                                 stripePassDirStr{u} = num2str(res.bestDir);     % direction carrying the stripe
                             end
                             stripeBestScore(u)  = res.stripeScore;              % max score over directions
@@ -770,6 +790,13 @@ if ~goto_plot
                             stripeDirScores(u, 1:nDirRF) = res.dirScores(:)';   % score of every direction map
                             stripeDirDeg(u, :)  = dirDegRow;                    % direction of each column
                             stripeNullThr(u)    = prctile(res.nullScores, 95);  % alpha = 0.05 threshold of the max-statistic null
+                            if ~isempty(params.stripeExampleKeys) && any(params.stripeExampleKeys(:, 1) == ex & ...
+                                    params.stripeExampleKeys(:, 2) == sharedPhyIDs(u))    % an example unit for the detection figure
+                                exS = struct('exp', ex, 'phyID', sharedPhyIDs(u), 'stack', stack, 'res', res, ...
+                                    'dirDeg', dirDegRow(1:nDirRF), 'angleStep', params.stripeAngleStep, ...
+                                    'nSurr', params.stripeNSurr, 'rngSeed', 42 + u);   % maps, full detection output and its settings
+                                save(fullfile(params.stripeExampleDir, sprintf('stripeExample_%d_%d.mat', ex, sharedPhyIDs(u))), '-struct', 'exS');   % display only
+                            end
                         end
                         assert(size(stripeDirScores, 1) == nN && numel(stripeNullThr) == nN, ...
                             'Exp %d: per-direction stripe columns do not match the %d units.', ex, nN);   % alignment invariant
@@ -796,7 +823,8 @@ if ~goto_plot
                                 'diagonalDirection', params.stripeDiagonal, ... % accepted diagonal(s)
                                 'rngSeed',        42 + u);                      % reproducible surrogates per unit
 
-                            stripeIsAny(u)      = res.isStripe;                 % stripe classification
+                            stripeIsAny(u)      = res.isStripe;                 % stripe classification (pixel test: calibrated for SB)
+                            stripeIsPixel(u)    = res.isStripe;                 % same flag (no SB calibration step)
                             stripeNPassDirs(u)  = double(res.isStripe);         % 0 or 1
                             if res.isStripe
                                 stripePassDirStr{u} = '1';                      % single "direction"
@@ -805,6 +833,7 @@ if ~goto_plot
                             stripeBestPval(u)   = res.stripePval;               % pixel-permutation p
                             stripeBestAngle(u)  = res.stripeAngle;              % stripe orientation
                             stripeBestDir(u)    = NaN;                          % no direction dimension for RG
+                            stripeNullThr(u)    = prctile(res.nullScores, 95);  % alpha = 0.05 threshold of the pixel-permutation null (SB too, 2026-11-29)
                         end
 
                 end  % switch stimType (stripe detection)
@@ -880,7 +909,8 @@ if ~goto_plot
                     % If detectStripe=false these vectors are pre-filled
                     % with their default values (false / 0 / '' / NaN),
                     % so the columns exist even when detection is skipped.
-                    rows.isStripe         = stripeIsAny;            % any direction passes?
+                    rows.isStripe         = stripeIsAny;            % any direction passes? (MB: calibrated, stripeMBRatioThr)
+                    rows.isStripePixel    = stripeIsPixel;          % pixel-shuffle test alone (the flag before 2026-11-29)
                     rows.stripeNPassDirs  = stripeNPassDirs;        % count of passing directions
                     rows.stripePassDirs   = stripePassDirStr;       % comma-sep dir indices (MB only)
                     rows.stripeBestScore  = stripeBestScore;        % max stripe score across dirs
@@ -889,7 +919,7 @@ if ~goto_plot
                     rows.stripeBestDir    = stripeBestDir;          % best direction index (MB only)
                     rows.stripeDirScores  = stripeDirScores;        % [nN x 8] score of every direction map (MB only, NaN-padded)
                     rows.stripeDirDeg     = stripeDirDeg;           % [nN x 8] direction (deg) of each score column (MB only)
-                    rows.stripeNullThr    = stripeNullThr;          % 95th percentile of the max-statistic null (MB only)
+                    rows.stripeNullThr    = stripeNullThr;          % 95th percentile of the null (MB max-statistic; SB since 2026-11-29)
                     rows.stripeDiagonal   = repmat("", nN, 1);     % diagonal of each stripe ("" = not a stripe)
                     rows.stripeDiagonal(stripeIsAny & stripeBestAngle < 90)  = "BLtoTR";   % 20-55 deg: bottom-left to top-right
                     rows.stripeDiagonal(stripeIsAny & stripeBestAngle >= 90) = "BRtoTL";   % 125-160 deg: bottom-right to top-left
@@ -913,6 +943,7 @@ if ~goto_plot
     S.expList = exList;
     S.tbl     = tbl;
     S.params  = params;
+    S.stripeMBRatioThr = params.stripeMBRatioThr;                 % MB stripe calibration of this cache (checked on load and by readers)
     save([saveDir nameOfFile], '-struct', 'S');
     fprintf('\nSaved to:\n  %s\n', [saveDir nameOfFile]);
 
@@ -1268,6 +1299,8 @@ if params.plot
 
     for i = 1:size(pairs, 1)
 
+        rng(params.bootSeed + i - 1, 'twister');                % reproducible p, independent of earlier RNG use; distinct per pair
+
         if ~params.allResponsive
             % ---------------------------------------------------------
             % Paired mode: per-neuron differences within each insertion,
@@ -1386,9 +1419,11 @@ if params.plot
             tl = string(axk.XTickLabel);                           % stimulus names on this axes
             if any(tl == "MB") && any(tl == "SB")                   % per-stimulus panel (the diff panel is labelled MB - SB)
                 yl = ylim(axk);                                    % current y range
-                if yl(1) >= 0, ylim(axk, [-0.06 * diff(yl), yl(2)]); end   % line at 0 inside the plot, its label clear of the tick labels (2026-11-28)
-                yline(axk, 0, '--', 'shuffled map', 'Color', [0.4 0.4 0.4], 'FontSize', 6, ...
-                    'LabelHorizontalAlignment', 'left', 'LabelVerticalAlignment', 'bottom');   % null reference
+                if yl(1) >= 0, ylim(axk, [-0.12 * (yl(2) - yl(1)), yl(2)]); end   % room below 0 for the label: no responsive unit lies below 0 (2026-11-29; was -0.06, label touched the dots); explicit range: 'diff' is a variable in this function
+                yline(axk, 0, '--', 'Color', [0.4 0.4 0.4]);          % null reference
+                yl = ylim(axk); y0 = (0 - yl(1)) / (yl(2) - yl(1));   % height of the zero line in normalized units (x axis is categorical)
+                text(axk, 0.03, y0, 'shuffled map', 'Units', 'normalized', 'Color', [0.4 0.4 0.4], 'FontSize', 6, ...
+                    'HorizontalAlignment', 'left', 'VerticalAlignment', 'top');   % inside the axes, below the line: clear of the dots above it and of the tick labels
             end
         end
     end

@@ -21,7 +21,8 @@ exps = intersect(d.exps, [40:43, 49:54, 64:66, 68:85, 87:97]);    % MB with 9 pa
                                                                   % (linearlyMovingBallAnalysis picks it by default)
 tuneArgs = {'indexType', "L_amplitude_diff", 'topPercent', 5, 'useRF', true, 'prefDir', true, ...
     'onOff', 1, 'sizeIdx', 1, 'lumValue', 255, 'unionResponsive', false, 'allResponsive', true, ...
-    'splitHalf', true};                                           % index design (shared by both calls); white only, as Figure 1
+    'splitHalf', true, 'stripeMBRatioThr', d.stripeMBRatioThr};   % index design (shared by both calls); white only, as Figure 1;
+                                                                  % MB stripes with the empirical threshold (2026-11-29, user)
 
 %% Receptive fields on each half of the repetitions (slow: run once, cached per recording)
 % Computes and caches ...-odd/-even RF files (and speed 2 where a unit's Figure-1
@@ -41,8 +42,10 @@ for ex = exps
 end
 
 %% Spatial tuning index and stripe detection (swarm MB vs SB, hierarchical bootstrap)
+stripeEx = [81 256];                                              % stripe example (rule in the example cell) whose maps are saved for the detection figure
 results = SpatialTuningIndex(exps, tuneArgs{:}, overwrite=true, PaperFig=true, ...
-    plotRFs=false, plotRFunion=false, detectStripe=true, testStripeDetection=false);   % cache name does not encode every param: always overwrite
+    plotRFs=false, plotRFunion=false, detectStripe=true, testStripeDetection=false, ...
+    stripeExampleKeys=stripeEx, stripeExampleDir=d.paperFigs);    % cache name does not encode every param: always overwrite
 
 %% Paired locality score: units responsive AND present for both MB and SB, MB - SB per unit
 pairedArgs = tuneArgs; pairedArgs{find(strcmp(pairedArgs(1:2:end), 'allResponsive')) * 2} = false;   % intersection mode
@@ -78,6 +81,38 @@ pairTbl = table(string(argVal('indexType')), D.n, D.nAnimals, D.nInsertions, str
 disp(pairTbl);                                                    % p is one-tailed P(boot <= 0); the CI is two-sided 95%
 writetable(pairTbl, fullfile(d.paperFigs, 'Fig2_paired_MBminusSB_locality.csv'));   % supplementary numbers
 
+%% Leave-one-animal-out: paired MB - SB index (units responsive to both; supervisor feedback 2026-11-28)
+% The same per-unit differences as the paired panel; each run drops one animal and bootstraps again
+% (hierBootMatchFreq, animal -> insertion -> unit, 10000 replicates). One-tailed p = P(boot <= 0), the
+% panel's convention. The "all animals" row is checked against the panel and takes its CI and p (the
+% panel's own run), so the forest and the panel print the same numbers. With 5 animals the bootstrap
+% p cannot fall below ~0.008 if one animal goes the other way (p floor, CLAUDE.md).
+idxName = char(argVal('indexType'));                              % index column (L_amplitude_diff)
+Kmb = Tp(Tp.stimulus == "linearlyMovingBall", {'experimentNum', 'phyID', 'animal', idxName});   % MB index per unit
+Ksb = Tp(Tp.stimulus == "rectGrid", {'experimentNum', 'phyID', idxName});                      % SB index per unit
+Kmb = renamevars(Kmb, idxName, 'idxMB'); Ksb = renamevars(Ksb, idxName, 'idxSB');             % unambiguous names before the join
+Jd  = innerjoin(Kmb, Ksb, 'Keys', {'experimentNum', 'phyID'});   % pair by key, never by row position
+assert(height(Jd) == D.n, 'Fig2: %d paired units for the LOAO, the panel has %d.', height(Jd), D.n);   % same unit set
+dIdx = Jd.idxMB - Jd.idxSB;                                       % per-unit MB - SB index
+assert(~any(isnan(dIdx)), 'Fig2: NaN paired differences (drop rule needed, never silent).');   % fail loudly
+assert(abs(mean(dIdx) - D.mean) < 1e-9, 'Fig2: paired mean %.6f differs from the panel mean %.6f.', mean(dIdx), D.mean);   % same numbers
+anP = string(Jd.animal);                                          % animal of each paired unit
+insP = str2double(string(Jd.experimentNum));                      % recording number = globally unique insertion ID
+animalsP = unique(anP);                                           % contributing animals (5)
+rng(0);                                                           % reproducible bootstrap
+lp = table();                                                     % one row per run
+for k = 0:numel(animalsP)
+    keep = true(height(Jd), 1); name = "none";                    % k = 0: all animals
+    if k > 0, keep = anP ~= animalsP(k); name = animalsP(k); end  % drop one animal
+    b = hierBootMatchFreq(dIdx(keep), 10000, findgroups(anP(keep)), insP(keep));   % (data, nrep, ANIMAL, INSERTION)
+    lp = [lp; table(name, sum(keep), numel(unique(anP(keep))), numel(unique(insP(keep))), mean(dIdx(keep)), ...
+        prctile(b, 2.5), prctile(b, 97.5), mean(b <= 0), "loao", 'VariableNames', ...
+        {'leftOut', 'nUnits', 'nAnimals', 'nInsertions', 'meanDiff', 'ciLo95', 'ciHi95', 'pOneTailed', 'source'})];   %#ok<AGROW>
+end
+lp(1, {'ciLo95', 'ciHi95', 'pOneTailed', 'source'}) = {D.ciLo, D.ciHi, D.p, "panel"};   % all animals: the panel's run
+disp(lp);
+writetable(lp, fullfile(d.paperFigs, 'LeaveOneAnimalOut_Fig2_paired.csv'));   % read by LOAOForests
+
 %% Stripe RFs: responsive units vs non-responsive baseline (descriptive, CIs only)
 % Baseline = units present in the block with p > 0.5 for that stimulus (unitSet
 % "nonResponsive"); same white-only maps, split half, per-unit speed, stripe settings
@@ -87,6 +122,16 @@ resResp = SpatialTuningIndex(exps, tuneArgs{:}, overwrite=false, plot=false, ...
     plotRFs=false, plotRFunion=false, detectStripe=true, testStripeDetection=false);   % responsive cache written two cells up
 resBase = SpatialTuningIndex(exps, tuneArgs{:}, unitSet="nonResponsive", overwrite=true, plot=false, ...
     plotRFs=false, plotRFunion=false, detectStripe=true, testStripeDetection=false);   % baseline ('_nonResp' cache; slow)
+% MB stripe calibration (2026-11-29, user: empirical threshold): the pixel shuffle is too lenient for the smooth MB maps
+% (14% of non-responsive units passed its score test). The threshold in figureDesign is the 95th percentile of the
+% non-responsive units' score / own shuffle threshold, so 5% of them pass the score test; re-derived here and asserted.
+bMB = resBase.tbl(resBase.tbl.stimulus == "linearlyMovingBall" & resBase.tbl.onOff == 1 & resBase.tbl.sizeIdx == 1 & resBase.tbl.lumValue == 255, :);
+ratioBase = bMB.stripeBestScore ./ bMB.stripeNullThr;              % non-responsive MB units, ratio to their own threshold
+assert(abs(prctile(ratioBase, 95) - d.stripeMBRatioThr) < 1e-6, ...
+    'Fig2: MB stripe threshold %.10f from the non-responsive units differs from figureDesign (%.10f): update figureDesign.', ...
+    prctile(ratioBase, 95), d.stripeMBRatioThr);                   % threshold belongs to these data
+fprintf('MB stripe threshold %.4f x shuffle threshold: %d of %d non-responsive units pass the score test (pixel test alone: %d)\n', ...
+    d.stripeMBRatioThr, sum(ratioBase > d.stripeMBRatioThr), numel(ratioBase), sum(ratioBase > 1));   % calibration check
 stimLong  = ["linearlyMovingBall", "rectGrid"];                   % stimulus labels in the tables
 stimShort = ["MB", "SB"];                                         % labels in the figure
 setTbl    = {resResp.tbl, resBase.tbl};                           % responsive, baseline
@@ -195,6 +240,59 @@ for s = 1:2
 end
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'StripeDiagonal_original_vs_mirror.jpg']), 'Resolution', 300);   % fig2_ panel
 
+%% Stripe score per unit (talk, supervisor feedback 2026-11-28): how far above its own threshold each unit is
+% Ratio = the unit's stripe score / the 95th percentile of its own pixel-permutation null (MB: max over the
+% 4 directions in the score and in every surrogate, as in the detection). The score test passes above the
+% stimulus's threshold (SB: 1; MB: d.stripeMBRatioThr, the empirical calibration); a stripe must also be diagonal
+% and excitatory, so some units above the threshold are not stripes (open dots).
+% Same units and conditions as the fraction panel; descriptive (median per group, no test).
+grpLab = ["MB resp.", "MB non-resp.", "SB resp.", "SB non-resp."];   % x labels: stimulus x unit set
+fig = figure('Units', 'centimeters', 'Position', [5 5 12 7.5], 'Color', 'w'); ax = axes(fig); hold(ax, 'on');   % new panel
+swr = table();                                                    % one row per group (CSV)
+gi = 0;                                                           % group index = x position
+for s = 1:2
+    for k = 1:2
+        gi = gi + 1;                                              % next group
+        t = setTbl{k};                                            % this unit set
+        t = t(t.stimulus == stimLong(s) & t.onOff == 1 & t.sizeIdx == 1 & t.lumValue == 255, :);   % plotted condition (white)
+        assert(all(t.stripeNullThr > 0), ...
+            'Fig2: %s %s units lack a stripe null threshold (cache from before 2026-11-29): rerun with detectStripe.', setName(k), stimShort(s));   % NaN > 0 is false
+        ratio = t.stripeBestScore ./ t.stripeNullThr;             % score relative to the unit's own threshold
+        col = animalColours(string(t.animal));                    % fixed animal colours
+        st = logical(t.isStripe);                                 % classified stripe units
+        if any(~st)                                               % other units: faint
+            swarmchart(ax, gi * ones(sum(~st), 1), ratio(~st), 10, col(~st, :), 'filled', 'MarkerFaceAlpha', 0.35, 'XJitterWidth', 0.6);
+        end
+        if any(st)                                                % stripe units: solid, black edge
+            swarmchart(ax, gi * ones(sum(st), 1), ratio(st), 18, col(st, :), 'filled', 'MarkerEdgeColor', 'k', 'XJitterWidth', 0.6);
+        end
+        plot(ax, gi + [-0.32 0.32], median(ratio) * [1 1], 'k-', 'LineWidth', 2);   % group median
+        thrS = 1; if s == 1, thrS = d.stripeMBRatioThr; end        % score-test threshold of this stimulus
+        swr = [swr; table(stimShort(s), setName(k), height(t), sum(st), sum(ratio > thrS), median(ratio), ...
+            'VariableNames', {'stim', 'unitSet', 'nUnits', 'nStripe', 'nAboveThreshold', 'medianRatio'})];   %#ok<AGROW>
+    end
+end
+plot(ax, [0.5 2.5], d.stripeMBRatioThr * [1 1], 'k--');           % MB: empirical threshold (5% of non-responsive units pass)
+plot(ax, [0.5 2.5], [1 1], ':', 'Color', [0.55 0.55 0.55]);       % MB: pixel-shuffle threshold alone (too lenient), for reference
+plot(ax, [2.5 4.5], [1 1], 'k--');                                % SB: pixel-shuffle threshold (calibrated)
+yl = ylim(ax);                                                    % counts above the swarms
+for g = 1:height(swr)
+    text(ax, g, yl(2), sprintf('%d/%d', swr.nStripe(g), swr.nUnits(g)), 'HorizontalAlignment', 'center', ...
+        'VerticalAlignment', 'bottom', 'FontSize', 8);            % stripe units / units
+end
+set(ax, 'XTick', 1:4, 'XTickLabel', grpLab, 'XLim', [0.4 4.6], 'FontSize', 9, 'TickDir', 'out', 'Box', 'off');
+ylabel(ax, 'Stripe score / shuffle threshold');                   % 1 = the unit's 95th-percentile null
+disp(swr);
+writetable(swr, fullfile(d.paperFigs, 'Fig2_stripe_score_ratio.csv'));   % numbers behind the panel
+exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'StripeScoreSwarm.jpg']), 'Resolution', 300);   % fig2_ panel
+
+%% How a stripe is detected (talk): the three steps on the stripe example (maps saved by the call above)
+for k = 1:size(stripeEx, 1)
+    plotStripeDetectionSteps(fullfile(d.paperFigs, sprintf('stripeExample_%d_%d.mat', stripeEx(k, 1), stripeEx(k, 2))), ...
+        fullfile(d.paperFigs, sprintf('%sStripeDetectionSteps_%d_%d', paperFigPrefix(), stripeEx(k, 1), stripeEx(k, 2))), ...
+        d.stripeMBRatioThr);                                      % _map/_profile/_null panels per unit; null panel marks the MB calibration
+end
+
 %% Stripe units vs responsive non-stripe units (depth, z, OSI/DSI, direction)
 % Includes the per-direction stripe score (fig2_StripeNeurons_perDirectionScore.jpg, 2026-11-18): every MB
 % unit's score per direction / its 95th-percentile max-statistic null, and the fraction above 1 per direction
@@ -244,10 +342,13 @@ NP = loadNPclassFromTable(90);                                    % MB location 
 vs = linearlyMovingBallAnalysis(NP);                              % its 9x9 MB session
 vs.plotRaster('exNeuronsPhyID', 745, 'overwrite', true, 'MergeNtrials', 2, 'PaperFig', true, OneLuminosity='white', OneDirection='down', bin=20)   % raster, preferred direction
 colorbarLims = vs.PlotReceptiveFields('exNeurons', 13, 'overwrite', true, 'OneDirection', 'down', 'OneLuminosity', 'white', 'PaperFig', true);   % phy 745: good-unit position 13 (checked 2026-11-29)
-% Stripe example: among MB stripe units with >= the median number of stimulus-period spikes in their best
-% stripe direction (251, white trials, 500 px/s), the highest stripe score, below-median rhythmicity:
-% rec 69 (PV132) phy 570 (score 2.93, p = 0.002, best direction up). Was rec 74 phy 403.
-NP = loadNPclassFromTable(69);                                    % MB stripe example recording
+% Stripe example (2026-11-29, user: "a clearer stripe"; supersedes rec 69 phy 570 and rec 74 phy 403): among the
+% MB stripe units with >= the median stimulus-period spikes in their stripe direction (251, white, 500 px/s) and
+% below-median rhythmicity (S < 2.20) (the 10 candidates of Fig2_examples_lowRhythm_20261129.mat), the highest
+% stripe score relative to the unit's own threshold (score / 95th-percentile null, Fig2_stripe_perDirectionScore_units.csv):
+% rec 81 (PV140) phy 256, ratio 1.38, stripe for UPWARD motion, 953 spikes. Without the spike floor the top unit
+% (rec 73 phy 576, ratio 1.69) fires ~20 spikes in 180 trials: its "stripe" is a few sparse pixels.
+NP = loadNPclassFromTable(81);                                    % MB stripe example recording
 vs = linearlyMovingBallAnalysis(NP);                              % its 9x9 MB session
-vs.plotRaster('exNeuronsPhyID', 570, 'overwrite', true, 'MergeNtrials', 2, 'PaperFig', true, OneLuminosity='white', OneDirection='up', bin=20)   % raster, best stripe direction
-colorbarLims = vs.PlotReceptiveFields('exNeurons', 71, 'overwrite', true, 'OneDirection', 'up', 'OneLuminosity', 'white', 'PaperFig', true);   % phy 570: good-unit position 71 (checked 2026-11-29)
+vs.plotRaster('exNeuronsPhyID', 256, 'overwrite', true, 'MergeNtrials', 2, 'PaperFig', true, OneLuminosity='white', OneDirection='up', bin=20)   % raster, the stripe direction
+colorbarLims = vs.PlotReceptiveFields('exNeurons', 14, 'overwrite', true, 'OneDirection', 'up', 'OneLuminosity', 'white', 'PaperFig', true);   % phy 256: good-unit position 14 (checked 2026-11-29)

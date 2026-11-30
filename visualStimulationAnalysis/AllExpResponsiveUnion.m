@@ -598,6 +598,7 @@ fracRows   = ~noTest;                                        % recordings with a
 fracPerRec = T.nUnion(fracRows) ./ T.nTestable(fracRows);    % per-recording union fraction of testable units
 animalIdxV = double(T.animalIdx(fracRows));                  % animal level (recordings with a defined fraction)
 insIdxV    = double(T.insertion(fracRows));                  % insertion level (globally unique)
+rng(0, 'twister');                                           % reproducible CI (2026-11-29: was unseeded)
 bootFrac   = hierBootMatchFreq(fracPerRec, params.nBoot, animalIdxV, insIdxV);   % bootstrap distribution of the mean
 summary.unionFractionMean = mean(fracPerRec);                % unweighted mean across recordings
 summary.ciUnionFraction   = prctile(bootFrac, [2.5 97.5]);   % 95% percentile CI

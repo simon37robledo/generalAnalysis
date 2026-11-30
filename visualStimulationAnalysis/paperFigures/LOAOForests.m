@@ -6,8 +6,11 @@
 %   Fig 4  LeaveOneAnimalOut_MB-MBR.csv, LeaveOneAnimalOut_MB-SDGm.csv: z, delta rate, fraction
 %   Fig 5  Fig5_LeaveOneAnimalOut_fractionDS.csv   fraction direction-selective vs 5% chance (MB, MG, MBR)
 %   Fig 6  Fig6_region_MBvsSB_within.csv + _LOAO.csv  MB - SB inside the aDVR: z, delta rate
+%   Fig 2  LeaveOneAnimalOut_Fig2_paired.csv      MB - SB spatial tuning index, paired units (2026-11-29)
 % Rows: "all animals" (as the LOAO tables, 10k replicates; the figure panels use 100k, so the p may differ in the
-% last digit) and "without <animal>". Panels: figN_LOAO_<measure>.jpg in Paper_figs.
+% last digit) and "without <animal>". Figure 1 (2026-11-29): its "all animals" row is taken from the Figure 1
+% struct (the panel run, 100k replicates), so the forest prints the same p and CI as the main panels.
+% Panels: figN_LOAO_<measure>.jpg in Paper_figs.
 
 d = figureDesign();                                               % output folder
 P = d.paperFigs;
@@ -27,6 +30,9 @@ for j = 1:size(jobs, 1)
         F = table(lab, t.diffMean, t.diffCIlo, t.diffCIhi, compose("p = %s, n = %d", string(t.pFormatted), t.n), ...
             'VariableNames', {'label', 'est', 'lo', 'hi', 'txt'});
         F.txt = replace(replace(F.txt, "p = p=", "p = "), "p = p<", "p < ");   % pFormatted carries its own "p=" / "p<"
+        if jobs{j, 1} == "fig1"                                   % Figure 1: the "all animals" row as in the main panels
+            F(1, :) = fig1PanelRow(F(1, :), m, t.n(1), t.diffMean(1));   % 100k-replicate p and CI from the Figure 1 struct
+        end
         drawForest(F, mLab(char(m)), sprintf('%s: %s', jobs{j, 3}, m), ...
             fullfile(P, sprintf('%s_LOAO_%s_%s.jpg', jobs{j, 1}, strrep(jobs{j, 3}, ' - ', ''), mFile(char(m)))), 0);
     end
@@ -39,6 +45,14 @@ lab = "without " + L.leftOut; lab(1) = "all animals";
 F = table(lab, L.meanMB - L.meanSB, nan(height(L), 1), nan(height(L), 1), ...
     compose("p = %.3g (one-tailed), MB %d / SB %d units", L.pOneTailed, L.nMB, L.nSB), 'VariableNames', {'label', 'est', 'lo', 'hi', 'txt'});
 drawForest(F, 'MB - SB mean spatial tuning index', 'MB - SB spatial tuning index (unpaired)', fullfile(P, 'fig2_LOAO_tuningIndex.jpg'), 0, 720);   % single panel, long text column
+
+%% Figure 2: paired spatial tuning index (units responsive to both balls; written by Fig2_SpatialTuning)
+L = readCsv(fullfile(P, 'LeaveOneAnimalOut_Fig2_paired.csv'));
+L = [L(L.leftOut == "none", :); L(L.leftOut ~= "none", :)];       % all animals first
+lab = "without " + L.leftOut; lab(1) = "all animals";             % row labels
+F = table(lab, L.meanDiff, L.ciLo95, L.ciHi95, compose("p = %#.3g (one-tailed), n = %d", L.pOneTailed, L.nUnits), ...   % '#': keep trailing zeros (0.0400, not 0.04)
+    'VariableNames', {'label', 'est', 'lo', 'hi', 'txt'});        % paired mean difference with its bootstrap CI
+drawForest(F, 'MB - SB spatial tuning index (paired)', 'MB - SB spatial tuning index (paired)', fullfile(P, 'fig2_LOAO_tuningIndexPaired.jpg'), 0, 620);   % single panel
 
 %% Figure 5: fraction direction-selective vs 5% chance
 L = readCsv(fullfile(P, 'Fig5_LeaveOneAnimalOut_fractionDS.csv'));
@@ -67,6 +81,18 @@ for m = ["z", "delta rate"]
 end
 
 %% Local functions
+function row = fig1PanelRow(row, metric, nLoao, meanLoao)
+% Figure 1 "all animals" row from the Figure 1 struct (the source of the main panels and the summary table).
+d = figureDesign();                                               % shared design (struct path)
+S = load(d.structPath(d.exps, {'MB', 'RG'}), 'summaryStats', 'params');   % Figure 1 struct
+D = S.summaryStats.(replace(char(metric), '-', '')).diffs(1, :);  % 'Z-score' -> 'Zscore'; the single MB - SB row
+assert(D.n == nLoao && abs(D.mean - meanLoao) < 1e-9, ...
+    'LOAOForests: Figure 1 struct (n %d, mean %.4f) and LOAO table (n %d, mean %.4f) differ: stale table.', D.n, D.mean, nLoao, meanLoao);   % same units
+[pt, op] = formatPValue(D.p, 2 / S.params.nBootPval);             % p as printed on the panels
+row.est = D.mean; row.lo = D.ciLo; row.hi = D.ciHi;               % panel mean and 95% CI
+row.txt = sprintf("p %s %s, n = %d", op, pt, D.n);                % panel p
+end
+
 function T = readCsv(f)
 % CSV with the header on line 1 (the LOAO tables hold long quoted text fields that confuse readtable's detection).
 o = detectImportOptions(f, 'TextType', 'string', 'Delimiter', ','); o.VariableNamesLine = 1; o.DataLines = [2 Inf];
