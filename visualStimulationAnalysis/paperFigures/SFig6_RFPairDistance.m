@@ -28,7 +28,7 @@ res = rfPairDistanceTest(P, posSets);                             % within-recor
 res.tests.species = repmat("Pogona", height(res.tests), 1); T = [T; res.tests];
 res.perRecording.species = repmat("Pogona", height(res.perRecording), 1); PRall = [PRall; res.perRecording];
 anP = unique(string({res.recs.animal})); fig = plotRFPairDistance(res, anP, animalColours(anP), ...
-    'Distance between the two units on the probe (\mum)', 'Pogona: units close on the probe vs close on the screen (moving ball)');
+    'Distance between the two units on the probe (\mum)', '');   % no figure title (2026-11-30 talk feedback: the slide caption carries it)
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'rf_pairdist_pogona.jpg']), 'Resolution', 300);
 axs = flipud(findobj(fig, 'Type', 'axes'));                       % [binned curve, per-recording rho] (creation order)
 tileName = ["rf_pairdist_pogona_bins", "rf_pairdist_pogona_perRec"];

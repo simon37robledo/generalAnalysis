@@ -195,11 +195,17 @@ set(fig, 'Color', 'w');                               % white background for pub
 statsGroups  = statsSchema();                         % per-stimulus summary (raw panel)
 statsDiffOne = statsSchema();                         % single-pair summary (diff panel)
 
+useIcons = figStyle().stimIcons && ~params.colorByZScore;   % stimulus icons instead of text ticks (the colour bar of z-score colouring would collide with the icon layout: text ticks then)
 if params.showBothAndDiff
     % Left tile: every stimulus shown raw; right tile: most-significant diff
+    if useIcons                                        % icons on: plain axes laid out in cm by registerStimIcons (a tiledlayout would need drawnow in the resize callback)
+        axRaw  = axes(fig);                            % left panel (position set by registerStimIcons)
+        axDiff = axes(fig);                            % right panel
+    else
     tl     = tiledlayout(fig, 1, 2, 'TileSpacing', 'compact', 'Padding', 'compact');
     axRaw  = nexttile(tl, 1);
     axDiff = nexttile(tl, 2);
+    end
 
     [randiColors, statsGroups] = plotRawSwarm(axRaw, tbl, pairs, pValues, params, ...
         yMaxVis, bracketPad, stackPad, isInsertionLevel);
@@ -216,6 +222,10 @@ if params.showBothAndDiff
     tblDiff = buildDiffTable(tbl, pairForDiff, params, isInsertionLevel);
     [~, statsDiffOne] = plotDiffSwarm(axDiff, tblDiff, pairForDiff, pValForDiff, params, ...
         yMaxVis, bracketPad);
+    if useIcons                                        % stimulus icons instead of MB/SB text ticks (switch off by default)
+        registerStimIcons(fig, [axRaw, axDiff], struct('ax', {axRaw, axDiff}, 'labels', {categories(tbl.stimulus), pairForDiff}, ...
+            'isDiff', {false, true}));                 % layout in cm, icons per stimulus column / icon - icon under the difference column; rebuilt on resize
+    end
 else
     % Single-axes mode: either the raw swarm or the difference
     ax = axes(fig);
@@ -226,9 +236,15 @@ else
         tblDiff     = buildDiffTable(tbl, pairs, params, isInsertionLevel);
         [randiColors, statsDiffOne] = plotDiffSwarm(ax, tblDiff, pairs, pValues, params, ...
             yMaxVis, bracketPad);
+        if useIcons                                    % stimulus icons instead of the text tick (switch off by default)
+            registerStimIcons(fig, ax, struct('ax', ax, 'labels', {pairs(1, :)}, 'isDiff', true));   % icon - icon under the difference column; layout in cm; rebuilt on resize
+        end
     else
         [randiColors, statsGroups] = plotRawSwarm(ax, tbl, pairs, pValues, params, ...
             yMaxVis, bracketPad, stackPad, isInsertionLevel);
+        if useIcons                                    % stimulus icons instead of the text ticks (switch off by default)
+            registerStimIcons(fig, ax, struct('ax', ax, 'labels', {categories(tbl.stimulus)}, 'isDiff', false));   % one icon per stimulus column; layout in cm; rebuilt on resize
+        end
     end
 end
 
@@ -282,6 +298,77 @@ end % main function
 
 
 % =========================================================================
+% LOCAL FUNCTIONS: registerStimIcons / refreshStimIcons (2026-11-30)
+% With the stimIcons switch on, the panels are laid out here in cm (plain axes, no tiledlayout: positions are explicit, so
+% no drawnow is needed) with a 1.3 cm bottom margin for the icon row. Icons are placed from the axes position in cm, so
+% they are rebuilt on every figure size change (callers set the size after plotting: AllExpAnalysis, SpatialTuningIndex).
+% No drawnow inside the size callback: it reverted the figure size set by the caller.
+%   axAll: all panels of the figure, left to right; specs: struct array (ax, labels, isDiff) of the panels with icons.
+% =========================================================================
+function registerStimIcons(fig, axAll, specs)
+known = ["MB" "SB" "MG" "SG" "MBR" "FFF"];             % names that have an icon
+keep = arrayfun(@(s) all(ismember(string(s.labels(:)), known)), specs);   % panels whose labels are all plain stimulus names
+specs = specs(keep);                                   % only those panels get icons (the others keep their text ticks)
+setappdata(fig, 'stimIconAxes', axAll);                % all panels, for the layout
+setappdata(fig, 'stimIconSpec', specs);                % panels with icons
+fig.SizeChangedFcn = @(f, ~) refreshStimIcons(f);      % rebuild layout and icons whenever the figure size changes
+refreshStimIcons(fig);                                 % first drawing
+end
+
+function refreshStimIcons(fig)
+axAll = getappdata(fig, 'stimIconAxes');               % all panels, left to right
+specs = getappdata(fig, 'stimIconSpec');               % panels that carry icons
+pCmF = hgconvertunits(fig, fig.Position, fig.Units, 'centimeters', groot);   % figure position in cm (converted, the figure itself is not touched)
+lastSz = getappdata(fig, 'stimIconSize');              % figure size (cm) the layout and icons were last built for
+if ~isempty(lastSz) && all(abs(pCmF(3:4) - lastSz) < 0.01), return; end   % unchanged size: keep them
+old = getappdata(fig, 'stimIconObjs');                 % icons and minus signs drawn by the previous call
+if ~isempty(old), delete(old(isgraphics(old))); end    % remove them (their position is stale after a resize)
+wF = pCmF(3); hF = pCmF(4);                            % figure width / height (cm)
+L = 1.9; R = 0.3; gap = 1.9; B = 1.3; T = 0.7;         % margins (cm): y labels, right, between panels, icon row, p-value text
+n = numel(axAll);                                      % number of panels
+w = (wF - L - R - gap * (n - 1)) / n;                  % panel width (cm)
+for k = 1:n
+    axAll(k).Units = 'normalized';                     % explicit position as figure fractions
+    axAll(k).Position = [(L + (k - 1) * (w + gap)) / wF, B / hF, w / wF, (hF - B - T) / hF];   % bottom-left x, y, width, height
+end
+objs = gobjects(1, 0);                                 % icon handles of this drawing
+for k = 1:numel(specs)
+    objs = [objs, addStimIcons(specs(k).ax, specs(k).labels, specs(k).isDiff)];   %#ok<AGROW> icons of this panel
+end
+setappdata(fig, 'stimIconObjs', objs);                 % kept so the next refresh can delete them
+setappdata(fig, 'stimIconSize', pCmF(3:4));            % size this layout was built for
+end
+
+
+% =========================================================================
+% LOCAL FUNCTION: addStimIcons (2026-11-30, talk feedback)
+% Replace the x tick text of a swarm panel by stimulus icons when every label is a
+% plain stimulus name; encoded names (e.g. 'MB_dir_1p57') keep their text ticks.
+%   isDiff=false: one icon per category at x = 1..n; isDiff=true: icon, minus, icon at the single tick.
+% =========================================================================
+function h = addStimIcons(ax, labels, isDiff)
+h = gobjects(1, 0);                                   % handles of everything drawn here (the caller deletes them on a resize)
+labels = string(labels(:))';                           % row string vector of names
+known  = ["MB" "SB" "MG" "SG" "MBR" "FFF"];            % names that have an icon
+if ~all(ismember(labels, known)), return; end          % any other name: keep the text ticks
+if ~isDiff
+    h = stimIconTicks(ax, labels, ticks=1:numel(labels));   % icons below the x axis, tick text removed
+else
+    assert(numel(labels) == 2, 'addStimIcons: a difference panel needs exactly 2 stimulus names.');   % pair
+    xlim(ax, xlim(ax)); ylim(ax, ylim(ax));            % freeze the limits (icons are placed from them)
+    ax.XTickLabel = [];                                % remove the 'A - B' text
+    xc = mean(ax.XAxis.NumericLimits); y0 = ylim(ax); y0 = y0(1);   % centre of the single column (categorical axis: numeric limits), bottom of the axes
+    dy = -(0.75/2 + 0.15);                             % icon centre below the axis line (cm)
+    h(1) = stimIcon(ax, xc, y0, labels(1), dxCm=-0.65, dyCm=dy);   % minuend icon at the left
+    h(2) = stimIcon(ax, xc, y0, labels(2), dxCm= 0.65, dyCm=dy);   % subtrahend icon at the right
+    oldU = ax.Units; ax.Units = 'centimeters'; hCm = ax.Position(4); ax.Units = oldU;   % axes height in cm
+    h(3) = text(ax, 0.5, dy / hCm, char(8722), 'Units', 'normalized', 'HorizontalAlignment', 'center', ...
+        'VerticalAlignment', 'middle', 'FontSize', 16, 'Clipping', 'off');   % minus sign between the icons
+end
+end
+
+
+% =========================================================================
 % LOCAL FUNCTION: plotRawSwarm
 % =========================================================================
 function [randiColors, statsGroups] = plotRawSwarm(ax, tbl, pairs, pValues, params, ...
@@ -289,6 +376,8 @@ function [randiColors, statsGroups] = plotRawSwarm(ax, tbl, pairs, pValues, para
 
 hold(ax, 'on');
 set(ax, 'Clipping', 'off');                           % brackets may sit above yMaxVis
+fs = figStyle();                                      % shared font sizes (2026-11-30 talk feedback: text too small)
+ax.FontSize = fs.axes;                                % tick labels at the shared axes size
 
 stimuli = categories(tbl.stimulus);                    % ordered category list
 tblPlot = tbl;
@@ -370,7 +459,7 @@ if params.drawLines && numel(stimuli) <= 2
     end
 end
 
-ylabel(ax, params.yLegend);
+ylabel(ax, params.yLegend, 'FontSize', fs.label);     % axis label at the shared size
 ax.Box   = 'off';
 ax.Layer = 'top';
 
@@ -418,6 +507,8 @@ hold(ax, 'on');
 % Allow markers and text to render outside the strict axes box;
 % required so significance stars above yMaxVis remain visible
 set(ax, 'Clipping', 'off');
+fs = figStyle();                                      % shared font sizes (2026-11-30 talk feedback)
+ax.FontSize = fs.axes;                                % tick labels at the shared axes size
 
 % ---- Guard: empty diff table --------------------------------------------
 % This should already be caught by the caller, but defend here too
@@ -427,7 +518,7 @@ if height(tblDiff) == 0
     text(ax, 0.5, 0.5, 'No paired data', ...
         'Units',              'normalized', ...
         'HorizontalAlignment','center', ...
-        'FontSize',           8, ...
+        'FontSize',           fs.annot, ...            % shared annotation size
         'Color',              [0.6 0.6 0.6]);
     return
 end
@@ -503,7 +594,7 @@ end
 yline(ax, 0, 'LineWidth', 1, 'Alpha', 0.7);
 
 % Y-axis label (e.g. 'Δ firing rate (spk/s)')
-ylabel(ax, params.yLegend);
+ylabel(ax, params.yLegend, 'FontSize', fs.label);     % axis label at the shared size
 
 % Clean axes appearance for publication
 ax.Box   = 'off';
@@ -561,7 +652,7 @@ if ~isempty(pValues) && numel(pValues) >= 1
         text(ax, 1, yText, txt, ...
             'HorizontalAlignment', 'center', ...
             'VerticalAlignment',   'bottom', ...
-            'FontSize',            7, ...
+            'FontSize',            fs.annot, ...    % shared annotation size (p-value label)
             'Clipping',            'off');
         topNeeded = yText + bracketPad;   % headroom above the label
     end
@@ -761,6 +852,7 @@ end % drawMeanSemBars
 function maxY  = plotBrackets(ax, tblPlot, stimuli, pairs, pValues, ...
     yMaxVis, bracketPad, stackPad, adjacentOnly,nearSigThresh, pValRes)
 
+fs = figStyle();                                      % shared font sizes for the p-value labels
 % Track y-positions of placed brackets to prevent overlap
 usedHeights = zeros(size(pairs, 1), 1);
 maxY = yMaxVis;   % highest point drawn, so the caller can extend ylim to fit labels
@@ -817,7 +909,7 @@ for k = 1:size(pairs, 1)
     text(ax, mean([x1 x2]), yTxt, txt, ...
         'HorizontalAlignment', 'center', ...
         'VerticalAlignment',   'bottom', ...           % text grows up, off the bracket
-        'FontSize', 8, 'Clipping', 'off');
+        'FontSize', fs.annot, 'Clipping', 'off');      % shared annotation size (p-value label)
 
     maxY = max(maxY, yTxt + bracketPad);               % headroom above the lifted label
 end
@@ -832,6 +924,7 @@ end % plotBrackets
 function [figAll, statsDiffs] = plotAllPairDiffs(tbl, pairs, pValues, params, ...
     isInsertionLevel, yMaxVis, bracketPad)
 
+fs = figStyle();                                      % shared font sizes for the empty-tile note
 % Total number of pairwise comparisons to tile
 nPairs = size(pairs, 1);
 
@@ -893,7 +986,7 @@ for k = 1:nPairs
         text(ax, 0.5, 0.5, join(pairLabels, " - ") + " (no data)", ...
             'Units',              'normalized', ...
             'HorizontalAlignment','center', ...
-            'FontSize',           6, ...
+            'FontSize',           fs.small, ...    % shared small-text size
             'Color',              [0.6 0.6 0.6]);
 
         % Do NOT store this handle — we exclude empty tiles from Y-axis linking

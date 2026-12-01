@@ -209,7 +209,8 @@ hA = gobjects(numel(animals), 1);                                           % le
 for a = 1:numel(animals), hA(a) = scatter(nan, nan, 25, cmap(a, :), 'filled'); end   % invisible markers carrying the animal colours
 legend(hA, cellstr(animals), 'Location', 'southeast', 'Box', 'off');       % animal legend
 set(gca, 'YScale', 'log', 'XTick', 1:6, 'XTickLabel', lab); xtickangle(30);
-ylabel('Median max. eye displacement per trial (deg)'); title('Per insertion (animal colours)');
+axA = gca;                                                                 % panel A axes (icons are added to it at the end when the stimIcons switch is on)
+ylabel('Median max. eye displacement per trial (deg)'); % title 'Per insertion (animal colours)' removed (2026-11-30 talk feedback: the legend carries the animal colours)
 
 % (B) per-trial displacement in the 300 ms after onset, cumulative per insertion
 nexttile(tl); hold on;
@@ -225,7 +226,9 @@ for e = unique(U.experimentNum)'
 end
 xline(halfCellDeg, 'k--'); xline(1, 'k:');                                  % references
 set(gca, 'XScale', 'log'); xlim([1e-3 10]); xlabel('Max. eye displacement in 0-300 ms (deg)');   % below 0.001 deg is below the jitter floor
-ylabel('Fraction of trials'); title('MB solid, SB dashed');
+ylabel('Fraction of trials'); % title 'MB solid, SB dashed' replaced by a line-style legend (2026-11-30 talk feedback)
+hLs = [plot(nan, nan, 'k-'), plot(nan, nan, 'k--')];                        % invisible lines carrying the two line styles
+legend(hLs, {'moving ball', 'static ball'}, 'Location', 'southeast', 'Box', 'off', 'FontSize', figStyle().legend);   % solid = MB, dashed = SB, as plotted above
 
 % (C) MB tracking: gain vs shuffle null
 nexttile(tl); hold on;
@@ -284,6 +287,17 @@ if height(sA) == 1 && height(sS) == 1
     title(sprintf('All %.2f [%.2f, %.2f]; still %.2f [%.2f, %.2f]', sA.mean, sA.ciLow, sA.ciHigh, sS.mean, sS.ciLow, sS.ciHigh), 'FontSize', 9);
 end
 
+if figStyle().stimIcons                                                     % stimulus icons + window word instead of the 'SB before' ... tick text (switch off by default)
+    tl.TileSpacing = 'loose'; drawnow;                                      % more room between the tile rows for the icon row; settle the layout before icons are placed
+    stimIconTicks(axA, ["SB" "SB" "SB" "MB" "MB" "MB"], ticks=1:6, sizeCm=0.55);   % icons under the six columns (removes the tick text)
+    xlA = xlim(axA);                                                        % x limits, to place the text under each column
+    oldU = axA.Units; axA.Units = 'centimeters'; hA_cm = axA.Position(4); axA.Units = oldU;   % axes height in cm
+    winTxt = ["before" "0-300 ms" "trial" "before" "0-300 ms" "trial"];     % analysis window of each column
+    for i = 1:6
+        text(axA, (i - xlA(1)) / (xlA(2) - xlA(1)), -(0.15 + 0.55 + 0.1) / hA_cm, winTxt(i), 'Units', 'normalized', ...
+            'HorizontalAlignment', 'center', 'VerticalAlignment', 'top', 'FontSize', 8, 'Clipping', 'off');   % window word under the icon
+    end
+end
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'EyeMovement.jpg']), 'Resolution', 300);   % raster
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'EyeMovement.pdf']), 'ContentType', 'vector');   % vector
 fprintf('Saved %s\n', fullfile(d.paperFigs, [paperFigPrefix() 'EyeMovement.jpg']));

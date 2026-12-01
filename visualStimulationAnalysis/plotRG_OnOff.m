@@ -112,7 +112,7 @@ fig1 = figure; set(fig1, 'Units', 'centimeters', 'Position', [5 5 9 7]);  % PSTH
 ax = axes(fig1); hold(ax, 'on');
 xE = edges - params.preBase;                                           % bin edges re. event (ms)
 cols = [0 0.447 0.741; 0.85 0.325 0.098];                              % onset blue, offset orange
-names = {sprintf('Onset (n=%d)', numel(recs)), sprintf('Offset (n=%d)', numel(recs))};  % legend labels
+names = {'Onset', 'Offset'};                                           % legend labels without counts (2026-11-30 layout fix)
 D = {recOn, recOff}; h = gobjects(1, 2);                               % traces and handles
 for c = 1:2
     m = mean(D{c}, 1); se = std(D{c}, 0, 1) / sqrt(size(D{c}, 1));     % mean and SEM across recordings
@@ -122,10 +122,10 @@ for c = 1:2
     h(c) = stairs(ax, xE, [m m(end)], 'Color', cols(c, :), 'LineWidth', 1.5);  % mean PSTH (bins as steps)
 end
 xline(ax, 0, 'k--', 'LineWidth', 1.2, 'HandleVisibility', 'off');      % event (onset or offset)
-xlabel(ax, 'Time re. SB onset / offset [ms]'); ylabel(ax, 'Z-score');
-legend(ax, h, names, 'Location', 'best', 'FontSize', 7);
-title(ax, sprintf('SB ON vs OFF: %d units, N = %d recordings', height(T), numel(recs)), 'FontSize', 9);
-set(ax, 'FontName', 'Helvetica', 'FontSize', 8, 'TickDir', 'out', 'Box', 'off'); hold(ax, 'off');
+xlabel(ax, 'Time re. SB onset / offset [ms]', 'FontSize', figStyle().label); ylabel(ax, 'Z-score', 'FontSize', figStyle().label);   % shared label size
+legend(ax, h, names, 'Location', 'best', 'FontSize', figStyle().legend);   % shared legend size
+fprintf('SB ON vs OFF PSTH: %d units, N = %d recordings\n', height(T), numel(recs));   % counts to the console (were the panel title; 2026-11-30 layout fix)
+set(ax, 'FontName', 'Helvetica', 'FontSize', figStyle().axes, 'TickDir', 'out', 'Box', 'off'); hold(ax, 'off');   % shared axes size
 
 % ---- Raster: same rows in both panels, sorted by ON - OFF ----
 fig2 = figure; set(fig2, 'Units', 'centimeters', 'Position', [5 5 12 9]);  % raster figure

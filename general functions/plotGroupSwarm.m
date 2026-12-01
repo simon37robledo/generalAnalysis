@@ -91,13 +91,13 @@ for k = 1:nG                                                      % dots, then t
     end
     plot(ax, [k - 0.4, k + 0.4], st(k, 4) * [1 1], 'k-', 'LineWidth', 3, 'HandleVisibility', 'off');   % observed mean
 end
-set(ax, 'XTick', 1:nG, 'XTickLabel', cellstr(lab), 'TickLabelInterpreter', 'tex', 'FontSize', 7);
-xlim(ax, [0.4, nG + 0.6]); ylabel(ax, params.ylabel);
+set(ax, 'XTick', 1:nG, 'XTickLabel', cellstr(lab), 'TickLabelInterpreter', 'tex', 'FontSize', figStyle().axes);   % tick labels at the shared axes size (2026-11-30 talk feedback)
+xlim(ax, [0.4, nG + 0.6]); ylabel(ax, params.ylabel, 'FontSize', figStyle().label);   % y label at the shared label size
 if params.shortLabels, set(ax, 'XTickLabelRotation', 0); end     % short two-line labels stay horizontal (no overlap)
 if ~isnan(params.clipPct)                                         % outliers would flatten the panel
     yU = prctile(val, params.clipPct); nAbove = sum(val > yU);    % upper limit and the units beyond it
     ylim(ax, [min(0, min(val)), yU * 1.05]);
-    if nAbove > 0, text(ax, nG + 0.55, yU * 1.05, sprintf('%d unit%s above axis', nAbove, repmat('s', 1, nAbove > 1)), 'HorizontalAlignment', 'right', 'VerticalAlignment', 'top', 'FontSize', 6); end   % singular/plural
+    if nAbove > 0, text(ax, nG + 0.55, yU * 1.05, sprintf('%d unit%s above axis', nAbove, repmat('s', 1, nAbove > 1)), 'HorizontalAlignment', 'right', 'VerticalAlignment', 'top', 'FontSize', figStyle().small); end   % singular/plural; shared small-text size
 end
 stats = table(string(grp), st(:, 1), st(:, 2), st(:, 3), st(:, 4), st(:, 5), st(:, 6), ...
     'VariableNames', {'group', 'nUnits', 'nRec', 'nAnimals', 'mean', 'ciLo', 'ciHi'});   % numbers behind the panel

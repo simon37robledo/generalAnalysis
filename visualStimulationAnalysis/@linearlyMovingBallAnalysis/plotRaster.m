@@ -24,6 +24,7 @@ arguments (Input)
     params.PaperFig logical = false
     params.statType string = "maxPermuteTest"
     params.sortingOrder string = ["direction","luminosity","offset","size","speed"]
+    params.OffsetInsets logical = false   % draw a small screen with the block's trajectory right of each offset block
 
     
 end
@@ -420,16 +421,17 @@ for u = eNeuron
     if outerGroup == "direction"
         xTextPos = round(stimDur+preBase*2)/params.bin + 3;  % just past the raster's right edge
         horzAlign = 'left';
-        labelFontSize = 14;  % larger than other group labels so the arrow glyphs read as bold/thick
+        labelFontSize = max(14, figStyle().label);  % never below 14 (shared label size is 12): larger than other group labels so the arrow glyphs read as bold/thick
     else
         xTextPos = xText;
         horzAlign = 'right';
-        labelFontSize = 8;
+        labelFontSize = figStyle().small;  % shared small-text size for raster group labels (2026-11-30 talk feedback)
     end
 
+    hLab = gobjects(1, numel(groupCenters));   % group-label handles (moved right when offset insets are drawn)
     for i = 1:numel(groupCenters)
 
-        text(xTextPos, ...
+        hLab(i) = text(xTextPos, ...
             groupCenters(i), ...
             groupLabels(i), ...
             'HorizontalAlignment',horzAlign, ...
@@ -459,10 +461,12 @@ for u = eNeuron
     yticklabels(repmat([trialDivision:trialDivision*2*sizeN:(nT/direcN)-1+trialDivision*sizeN],1,direcN))
 
     ax = gca; % Get current axes
-    ax.YAxis.FontSize = 8; % Change font size of y-axis tick labels
+    ax.YAxis.FontSize = figStyle().axes; % shared axes size; Change font size of y-axis tick labels
     ax.YAxis.FontName = 'helvetica';
 
-    ylabel('Trials','FontSize',10,'FontName','helvetica')
+    ylabel('Trials','FontSize',figStyle().label,'FontName','helvetica')  % shared label size
+
+    axRaster = gca;                                                 % raster axes (offset insets are drawn after the final figure size)
 
     if params.SelectedWindow  %%Select the trial set whose best in-stimulus 500 ms window is max
         window = 500; %in ms
@@ -824,6 +828,13 @@ for u = eNeuron
 
     set(fig, 'Units', 'centimeters');
     set(fig, 'Position', [20 20 9 12]);
+    if params.OffsetInsets                                          % one small screen per trajectory block (2026-11-30, talk feedback):
+        for a = findobj(fig, 'Type', 'axes')'                       % make room right of the raster for insets + arrow
+            a.Position(3) = a.Position(3) * 0.86;                   % all panels narrower by the same factor (stay aligned)
+        end
+        drawnow;                                                    % final layout before measuring the raster box
+        hLab = drawOffsetInsets(obj, axRaster, C, sortMap, fieldName, nT, hLab); %#ok<NASGU> shows which part of the screen each block covers
+    end
 
     if params.PaperFig
         obj.printFig(fig,sprintf('%s-%s-MovBall-SelectedTrials-eNeuron-%d',obj.dataObj.recordingName,fieldName,u),PaperFig = params.PaperFig)
@@ -840,3 +851,55 @@ for u = eNeuron
 end %end eNeuron for loop
 
 end %end plotRaster
+
+function hLab = drawOffsetInsets(obj, axR, C, sortMap, fieldName, nT, hLab)
+% One small screen per block of trials with the same direction and offset, drawn just right of the
+% raster: the 9 trajectories of that direction in light grey and the block's own trajectory in red,
+% from the stimulus geometry (VST trajectories, looked up by each block's own direction and offset as
+% in computeBallGridCrossings). Screen y is flipped so that up on the inset is up on the screen.
+spIdx = str2double(extractAfter(string(fieldName), "Speed"));       % speed index of the plotted condition
+assert(~isnan(spIdx), 'drawOffsetInsets: cannot read the speed from %s.', fieldName);   % e.g. 'Speed1'
+Xp = obj.VST.ballTrajectoriesX; Yp = obj.VST.ballTrajectoriesY;     % [speed x offset x direction x frame]
+nFr = obj.VST.nFrames;                                              % frames per (speed,) offset, direction
+if size(Xp, 1) > 1, Xp = Xp(spIdx, :, :, :); Yp = Yp(spIdx, :, :, :); end   % this speed only
+if ndims(nFr) == 3, nFr = reshape(nFr(spIdx, :, :), size(nFr, 2), size(nFr, 3)); end   % [offset x direction]
+dirVals = unique(obj.VST.directions);                               % trajectory direction axis (ascending)
+offVals = obj.VST.parallelsOffset(:)';                              % trajectory offset axis (parameter order)
+sH = obj.VST.rect(4); cropX = (obj.VST.rect(3) - sH) / 2;          % square stimulus area (pixels)
+offCol = C(:, sortMap.offset); dirCol = C(:, sortMap.direction);   % offset and direction of every raster row
+assert(numel(offCol) == nT, 'drawOffsetInsets: %d rows in C, %d raster rows.', numel(offCol), nT);   % row-aligned
+bStart = [1; find(diff(offCol) ~= 0 | diff(dirCol) ~= 0) + 1];      % first row of each block
+bEnd = [bStart(2:end) - 1; nT];                                     % last row of each block
+fig = ancestor(axR, 'figure');                                      % host figure
+oldU = axR.Units; axR.Units = 'pixels'; pR = axR.Position; axR.Units = oldU;   % raster box (pixels)
+xl = xlim(axR); yl = ylim(axR);                                     % raster limits (bins, rows)
+side = min((bEnd - bStart + 1) * 0.85) * pR(4) / diff(yl);          % inset side (pixels): 85% of the smallest block
+side = min(side, 40);                                               % never larger than 40 px
+for b = 1:numel(bStart)
+    yc = (bStart(b) + bEnd(b)) / 2;                                 % block centre (row)
+    fy = 1 - (yc - yl(1)) / diff(yl);                               % fraction from the bottom (imagesc rows run downwards)
+    hI = axes(fig, 'Units', 'pixels', 'Position', [pR(1) + pR(3) + 4, pR(2) + fy * pR(4) - side/2, side, side]);   % inset axes
+    hold(hI, 'on'); axis(hI, [0 1 0 1]); axis(hI, 'off');           % unit square, no box
+    fill(hI, [0 1 1 0], [0 0 1 1], [0.5 0.5 0.5], 'EdgeColor', 'k', 'LineWidth', 0.5);   % grey screen
+    dI = find(abs(dirVals - dirCol(bStart(b))) < 1e-6);             % direction index of this block
+    oI = find(offVals == offCol(bStart(b)));                        % offset index of this block
+    assert(isscalar(dI) && isscalar(oI), 'drawOffsetInsets: block %d has no unique trajectory.', b);   % one trajectory per block
+    for o = 1:numel(offVals)
+        n = nFr(o, dI);                                             % frames of this trajectory
+        xx = (squeeze(Xp(1, o, dI, 1:n)) - cropX) / sH;             % x on the square screen (0-1)
+        yy = 1 - squeeze(Yp(1, o, dI, 1:n)) / sH;                   % y, flipped (up = up)
+        if o == oI
+            hCur = [xx(:) yy(:)];                                   % drawn last, on top
+        else
+            plot(hI, xx, yy, '-', 'Color', [0.75 0.75 0.75], 'LineWidth', 0.5);   % other trajectories
+        end
+    end
+    plot(hI, hCur(:, 1), hCur(:, 2), '-', 'Color', [0.85 0.1 0.1], 'LineWidth', 1.5);   % this block's trajectory
+    hI.Units = 'normalized'; hI.HandleVisibility = 'off';          % follow resizes; never becomes gca
+end
+shiftBins = (side + 8) * diff(xl) / pR(3);                          % inset width in raster bins
+for i = 1:numel(hLab)
+    if isgraphics(hLab(i)), hLab(i).Position(1) = hLab(i).Position(1) + shiftBins; end   % direction arrows right of the insets
+end
+axes(axR);                                                          %#ok<LAXES> later plotting goes to the raster again
+end

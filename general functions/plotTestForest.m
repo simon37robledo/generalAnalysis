@@ -15,7 +15,7 @@ function plotTestForest(ax, T, params)
 %     note    string   optional: reason shown for a NaN row
 %     color   [n x 3]  optional: row colour (default black)
 %   Name-value: xlim ([-1 1], the data range of the axis), xlabel, textWidth (fraction of the
-%   axis range reserved for the text column, 1.1), fontSize (7).
+%   axis range reserved for the text column, 1.1), fontSize (figStyle().small = 9).
 
 arguments
     ax (1,1)                                                      % target axes
@@ -23,7 +23,7 @@ arguments
     params.xlim (1,2) double = [-1 1]                             % data range of the x axis
     params.xlabel char = ''                                       % x label
     params.textWidth (1,1) double = 1.1                           % room for the text column (fraction of the data range)
-    params.fontSize (1,1) double = 7                              % font size of labels and text
+    params.fontSize (1,1) double = figStyle().small            % font size of labels and text (shared small-text size, 2026-11-30)
 end
 
 need = {'label', 'est', 'lo', 'hi', 'txt'};                       % mandatory columns
@@ -61,5 +61,5 @@ set(ax, 'YDir', 'reverse', 'YTick', yPos, 'YTickLabel', T.label, 'FontSize', par
 ylim(ax, [0.3, y + 0.7]);
 xlim(ax, [params.xlim(1), params.xlim(2) + params.textWidth * rng_]);   % data range plus the text column
 xt = get(ax, 'XTick'); set(ax, 'XTick', xt(xt >= params.xlim(1) & xt <= params.xlim(2)));   % ticks only inside the data range
-xlabel(ax, params.xlabel);
+xlabel(ax, params.xlabel, 'FontSize', figStyle().label);   % x label at the shared label size
 end

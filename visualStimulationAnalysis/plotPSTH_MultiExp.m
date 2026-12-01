@@ -1475,6 +1475,8 @@ if params.splitPanels && nStim > 1
 else
     axU = axS(1);  stimOfAx = {1:nStim};                                   % one shared panel
 end
+iconPanel = false(1, numel(axU));                                          % panels whose legend is replaced by stimulus icons (stimIcons switch)
+iconKeys  = ["MB" "SB" "RG" "MG" "SG" "SDGM" "SDGS" "MBR" "FFF"];          % stimulus names stimIcon can draw (upper case)
 for k = 1:numel(axU)
     axK = axU(k);                                                          % this panel
     sK  = stimOfAx{k};                                                     % stimuli drawn in it
@@ -1485,13 +1487,13 @@ for k = 1:numel(axU)
         % Onset | offset layout: one offset line (each recording aligned to its own offset)
         offX = max(onEnd(sK)) + params.gapMs;                              % where the offset segment starts on this axis
         xline(axK, offX, 'k--', 'offset', 'LineWidth', 1.2, 'HandleVisibility', 'off', ...
-            'LabelVerticalAlignment', 'top', 'LabelOrientation', 'horizontal', 'FontSize', 7);  % stimulus offset, labelled
+            'LabelVerticalAlignment', 'top', 'LabelOrientation', 'horizontal', 'FontSize', figStyle().annot);  % stimulus offset, labelled; shared annotation size
         stepOn  = 1000 * (max(onEnd(sK)) > 1000) + 500 * (max(onEnd(sK)) <= 1000);  % onset tick step (ms): few ticks in narrow panels
         ticksOn = 0 : stepOn : max(onEnd(sK));                             % onset-segment ticks (ms re. onset)
         ticksOn = ticksOn(ticksOn <= offX - 250 | ticksOn == 0);           % drop ticks that would collide with the offset labels
         ticksOff = [0 params.offsetSegMs];                                 % offset-segment ticks (ms re. offset)
-        xticks(axK, [-lockedPreBase, ticksOn, offX + ticksOff]);           % positions on the joined axis
-        xticklabels(axK, string([-lockedPreBase, ticksOn, ticksOff]));     % labels re. onset, then re. offset
+        xticks(axK, [ticksOn, offX + ticksOff]);                           % positions on the joined axis (no tick at the pre-onset left edge: its label ran into the 0 label)
+        xticklabels(axK, string([ticksOn, ticksOff]));                     % labels re. onset, then re. offset
         axK.XTickLabelRotation = 0;                                        % keep labels horizontal
     elseif params.alignTo == "onset" && any(params.stimTypes(sK) == "RG")
         for offMs = [500 1000]                                             % SB offsets of the two protocols (per-recording durations ~500 / ~1000 ms)
@@ -1503,45 +1505,66 @@ for k = 1:numel(axU)
     if all(gridAlignedStim(sK))
         xText = 'Time re. ball crossing [ms]';                             % MB crossing-aligned panel
     elseif params.offsetSegMs > 0
-        xText = 'Time re. onset | offset [ms]';                            % two aligned segments
+        xText = 'Time (ms)';                                               % short label that fits the narrow panels; the 'offset' marker names the second segment
     else
         xText = sprintf('Time re. stim %s [ms]', params.alignTo);          % onset / offset
         if params.alignTo == "onset" && any(params.stimTypes == "SDGm")
             xText = 'Time re. stim onset [ms] (MG: motion onset)';         % drifting gratings are aligned to motion onset (2026-11-13)
         end
     end
-    xlabel(axK, xText, 'FontName', 'Helvetica', 'FontSize', 8);
+    xlabel(axK, xText, 'FontName', 'Helvetica', 'FontSize', figStyle().label);   % shared label size
     if k == 1
-        ylabel(axK, yLabel, 'FontName', 'Helvetica', 'FontSize', 8);       % y label on the first panel only
+        ylabel(axK, yLabel, 'FontName', 'Helvetica', 'FontSize', figStyle().label);       % y label on the first panel only
     end
     xlim(axK, [lockedEdges(1) - lockedPreBase, max(winEnd(sK))]);         % this panel's window (bin edges)
     ylim(axK, yLims);                                                      % same y limits in every panel
     inK = legendAxes == axK;                                               % legend entries of this panel
+    isSplitK = params.splitBy ~= "" & ~cellfun(@(c) isequal(c, "all"), catLabelsAll(sK));   % stimuli of this panel split by category (keep text legend)
+    iconPanel(k) = figStyle().stimIcons && ~params.byDepth && ~any(isSplitK) && ...
+        all(matches(string(params.stimTypes(sK)), iconKeys, 'IgnoreCase', true));   % (matches: 'upper' is a variable here, the SEM band) default one-line-per-stimulus legend and every stimulus has an icon
+    if ~iconPanel(k)                                                       % text legend unless icons replace it (drawn after the loop)
     legend(axK, legendHandles(inK), legendLabels(inK), ...
         'Location', 'northoutside', 'Orientation', 'horizontal', ...     % above the axes: 'best' could cover the t = 0 line (2026-11-13)
-        'Box', 'off', 'FontName', 'Helvetica', 'FontSize', 7);
+        'Box', 'off', 'FontName', 'Helvetica', 'FontSize', figStyle().legend);   % shared legend size
+    end
     axK.FontName       = 'Helvetica';                                      % set all axis text to Helvetica
-    axK.FontSize       = 8;
-    axK.YAxis.FontSize = 8;
-    axK.XAxis.FontSize = 8;
+    axK.FontSize       = figStyle().axes;   % shared axes size
+    axK.YAxis.FontSize = figStyle().axes;   % shared axes size
+    axK.XAxis.FontSize = figStyle().axes;   % shared axes size
     hold(axK, 'off');
 end
-ax = axU(1);                                                               % title goes on the first panel
 if numel(axU) > 1
     linkaxes(axU, 'y');                                                    % shared y-axis across panels
 end
 
-% ---- Title: report the ACTUAL number of contributing experiments --------
-% nExpStore holds the true per-condition experiment counts; the maximum over
-% conditions is the number of experiments that contributed at least one line.
-% Reporting numel(exList) here would overstate N after skips / filtering.
-nContrib = max(nExpStore(:));
-if params.requireAllStims
-    titleStr = sprintf('N = %d experiments (all stim types present)', nContrib);
-else
-    titleStr = sprintf('N = %d experiments', nContrib);
+% ---- Stimulus icons instead of the legend (stimIcons switch; icon frame carries the line colour) ----
+if any(iconPanel)
+    if params.splitPanels && nStim > 1
+        tl.OuterPosition = [0 0 1 0.88];                                   % free a top margin for the icons (tiled panels)
+    else
+        axU(1).Position(4) = axU(1).Position(4) - 0.12;                    % lower the axes top for the icons (single panel)
+    end
+    drawnow;                                                               % settle the layout before icons are placed from the axes positions
+    for k = find(iconPanel)
+        axK = axU(k);  sK = stimOfAx{k};                                   % this panel and its stimuli
+        xlK = xlim(axK);  ylK = ylim(axK);                                 % limits the icons are placed from
+        nI = numel(sK);  pitch = 1.1;                                      % icons in this panel; centre spacing (cm)
+        for j = 1:nI
+            hI = stimIcon(axK, mean(xlK), ylK(2), string(params.stimTypes(sK(j))), ...
+                dxCm=(j - (nI + 1)/2) * pitch, dyCm=0.2 + 0.375);          % icon row centred above the panel
+            hI.Children(1).Color = baseColors(sK(j), :);                   % frame (last drawn line) takes the trace colour = legend key
+            hI.Children(1).LineWidth = 2.5;                                % thick enough to read as a colour key
+        end
+        if any(gridAlignedStim(sK))                                        % keep the alignment caption the old legend entry carried
+            oldU = axK.Units;  axK.Units = 'centimeters';  pCm = axK.Position;  axK.Units = oldU;   % axes size in cm
+            text(axK, 0.5 + (nI*pitch/2 + 0.2)/pCm(3), 1 + (0.2 + 0.375)/pCm(4), 't = 0: cell crossing', ...
+                'Units', 'normalized', 'VerticalAlignment', 'middle', 'FontName', 'Helvetica', ...
+                'FontSize', figStyle().legend, 'Clipping', 'off');         % caption right of the icons
+        end
+    end
 end
-title(ax, titleStr, 'FontName', 'Helvetica', 'FontSize', 10);
+
+% Title removed (2026-11-30 talk feedback: the slide caption carries N and the legend carries the conditions).
 
 % ---- Export publication figure if requested -----------------------------
 if params.PaperFig

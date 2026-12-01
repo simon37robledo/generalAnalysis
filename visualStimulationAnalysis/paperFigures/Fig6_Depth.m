@@ -116,15 +116,16 @@ for s = stims
     scatter(r.z, r.depthUm, 12, cmap(ai, :), 'filled', 'MarkerFaceAlpha', 0.6);
     set(gca, 'YDir', 'reverse'); ylim(depthLim); xlabel('z-score'); ylabel('Atlas depth below surface (\mum)');
     row = tests(tests.name == plotLab(s) + ": z", :);             % test on all units (ranks within insertion)
-    title(plotLab(s));                                            % stimulus (stats below, so tiles do not overlap)
+    stimTitle(gca, plotLab(s));                                   % stimulus name or icon (stats below, so tiles do not overlap)
     if ~isempty(row) && ~isnan(row.rho)
-        subtitle(sprintf('\\rho_w = %.2f [%.2f, %.2f]\np = %.3g', row.rho, row.ciLo, row.ciHi, row.p), 'FontSize', 8);
+        subtitle(sprintf('\\rho_w = %.2f [%.2f, %.2f]\np = %.3g', row.rho, row.ciLo, row.ciHi, row.p), 'FontSize', figStyle().small);
     else
-        subtitle('too few units', 'FontSize', 8);
+        subtitle('too few units', 'FontSize', figStyle().small);
     end
 end
 subtitle(tl, exclNote);                                           % note on excluded animals
 animalLegend(nexttile(tl, numel(stims)), anAll, cmap);            % legend in the last tile
+placeStimIcons(fig);                                              % stimulus icons above the panels (layout is final)
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'z_vs_depth.jpg']), 'Resolution', 300);
 
 %% Panels: per-insertion rank correlation of z with depth (MB, SB) — what the test pools
@@ -172,7 +173,7 @@ row = tests(tests.name == "MB - SB z (OR-set)", :);               % test on all 
 if ~isempty(row) && ~isnan(row.rho)
     title(sprintf('MB - SB: \\rho_w = %.2f [%.2f, %.2f], p = %.3g', row.rho, row.ciLo, row.ciHi, row.p));
 end
-subtitle({sprintf('%d units plotted (test: %d)', height(Jv), row.n), char(exclNote)}, 'FontSize', 8);   % counts and exclusions, two lines
+subtitle({sprintf('%d units plotted (test: %d)', height(Jv), row.n), char(exclNote)}, 'FontSize', figStyle().small);   % counts and exclusions, two lines
 animalLegend(gca, anAll, cmap);                                   % legend
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'MBminusSB_z_vs_depth.jpg']), 'Resolution', 300);
 
@@ -197,15 +198,17 @@ for s = stims
         'VariableNames', {'value', 'group', 'animal', 'insertion', 'n'});   % input of plotGroupSwarm
     T.group = removecats(T.group);                                % drop depth bins with no dot (empty columns, user 2026-11-25)
     st = plotGroupSwarm(ax, T, level="insertion", anAll=anAll, connect=false, ylabel='Fraction responsive (per recording)', nBoot=10000, shortLabels=true);   % no lines joining a recording's bins (cluttered; user 2026-11-25)
-    ylim(ax, [-0.02 1.02]); xlabel(ax, 'Atlas depth bin (mm)'); title(ax, plotLab(s));   % panel name
+    ylim(ax, [-0.02 1.02]); xlabel(ax, 'Atlas depth (mm)', 'FontSize', figStyle().label); stimTitle(ax, plotLab(s));   % panel name or icon
+    binCentreTicks(ax, T.group);                                  % bin-centre tick labels, no n row (n stays in the CSV)
     row = tests(tests.name == plotLab(s) + ": responsive (yes/no)", :);   % within-recording test
     if ~isempty(row) && ~isnan(row.rho)
-        subtitle(ax, sprintf('within recordings: \\rho_w = %.2f [%.2f, %.2f]\np = %.3g, q = %.2f', row.rho, row.ciLo, row.ciHi, row.p, row.qBH), 'FontSize', 8);   % two lines so neighbouring tiles do not overlap
+        subtitle(ax, sprintf('within recordings: \\rho_w = %.2f [%.2f, %.2f]\np = %.3g, q = %.2f', row.rho, row.ciLo, row.ciHi, row.p, row.qBH), 'FontSize', figStyle().small);   % two lines so neighbouring tiles do not overlap
     end
     st.stim = repmat(plotLab(s), height(st), 1); fracStats = [fracStats; st];   %#ok<AGROW>
 end
 subtitle(tl, exclNote);                                           % note on omitted units
 animalLegend(nexttile(tl, numel(stims)), anAll, cmap);            % legend in the last tile
+placeStimIcons(fig);                                              % stimulus icons above the panels (layout is final)
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'responsive_vs_depth.jpg']), 'Resolution', 300);
 writetable(fracStats, fullfile(d.paperFigs, 'Fig6_depth_fraction_stats.csv'));   % bar and CI values behind the panel
 
@@ -222,23 +225,25 @@ for s = stims
     r.bin = discretize(r.depthUm, edges);                         % depth bin per unit (same edges as the fraction panel)
     assert(~any(isnan(r.z)) && ~any(isnan(r.bin)), 'Fig6: responsive unit without z or depth bin (%s).', plotLab(s));   % no silent drop
     if height(r) < 3                                              % e.g. SG: 2 responsive units with a depth
-        axis(ax, 'off'); title(ax, plotLab(s), 'Visible', 'on'); subtitle(ax, sprintf('%d responsive units: not shown', height(r)), 'FontSize', 8, 'Visible', 'on');   % empty tile, name kept
+        axis(ax, 'off'); title(ax, plotLab(s), 'Visible', 'on'); subtitle(ax, sprintf('%d responsive units: not shown', height(r)), 'FontSize', figStyle().small, 'Visible', 'on');   % empty tile, name kept
         continue
     end
     T = table(r.z, removecats(categorical(binLab(r.bin), binLab, 'Ordinal', true)), r.animal, r.exp, ...
         'VariableNames', {'value', 'group', 'animal', 'insertion'});   % one row per unit
     st = plotGroupSwarm(ax, T, level="unit", anAll=anAll, ylabel='z-score (responsive units)', nBoot=10000, shortLabels=true, clipPct=98);
-    xlabel(ax, 'Atlas depth bin (mm)'); title(ax, plotLab(s));    % panel name
+    xlabel(ax, 'Atlas depth (mm)', 'FontSize', figStyle().label); stimTitle(ax, plotLab(s));   % panel name or icon
+    binCentreTicks(ax, T.group);                                  % bin-centre tick labels, no n row (n stays in the CSV)
     row = tests(tests.name == plotLab(s) + ": z", :);             % within-recording test on these units
     if ~isempty(row) && ~isnan(row.rho)
-        subtitle(ax, sprintf('within recordings: \\rho_w = %.2f [%.2f, %.2f]\np = %.3g, q = %.2f', row.rho, row.ciLo, row.ciHi, row.p, row.qBH), 'FontSize', 8);
+        subtitle(ax, sprintf('within recordings: \\rho_w = %.2f [%.2f, %.2f]\np = %.3g, q = %.2f', row.rho, row.ciLo, row.ciHi, row.p, row.qBH), 'FontSize', figStyle().small);
     else
-        subtitle(ax, 'too few units for the test', 'FontSize', 8);
+        subtitle(ax, 'too few units for the test', 'FontSize', figStyle().small);
     end
     st.stim = repmat(plotLab(s), height(st), 1); zStats = [zStats; st];   %#ok<AGROW>
 end
 subtitle(tl, exclNote);                                           % note on omitted units
 animalLegend(nexttile(tl, numel(stims)), anAll, cmap);            % legend in the last tile
+placeStimIcons(fig);                                              % stimulus icons above the panels (layout is final)
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'z_by_depth_bin.jpg']), 'Resolution', 300);
 writetable(zStats, fullfile(d.paperFigs, 'Fig6_depth_z_stats.csv'));   % bar and CI values behind the panel
 
@@ -281,7 +286,7 @@ for k = 1:numel(anAll)
     h(k) = plot(ax, NaN, NaN, 'o', 'MarkerFaceColor', cmap(k, :), 'MarkerEdgeColor', 'none', ...
         'DisplayName', anAll(k));                                 % invisible marker carrying the colour
 end
-legend(ax, h, 'Location', 'eastoutside', 'FontSize', 7, 'Box', 'off');   % legend outside the data
+legend(ax, h, 'Location', 'eastoutside', 'FontSize', figStyle().legend, 'Box', 'off');   % legend outside the data, shared legend size
 end
 
 function q = bhAdjust(p)
@@ -289,4 +294,38 @@ function q = bhAdjust(p)
 [ps, o] = sort(p(:)); m = numel(ps);
 qs = min(1, cummin(ps .* m ./ (1:m)', 'reverse'));               % step-up adjustment
 q = zeros(m, 1); q(o) = qs;
+end
+
+function stimTitle(ax, name)
+% Panel title: the stimulus name, or (figStyle().stimIcons) a blank placeholder whose icon is drawn later by placeStimIcons.
+if ~figStyle().stimIcons || ~ismember(string(name), ["MB" "SB" "MG" "SG" "MBR" "FFF"])   % icons only exist for these stimuli
+    title(ax, name);                                              % plain text title
+    return
+end
+title(ax, ' ', 'FontSize', 22);                                   % blank placeholder keeps the room the title used
+ax.UserData = struct('iconName', string(name));                   % remembered for placeStimIcons (called once the layout is final)
+end
+
+function placeStimIcons(fig)
+% Draw the 0.8 cm stimulus icon above every panel marked by stimTitle, after subtitles and the tile layout are final.
+drawnow;                                                          % settle the tiled layout (subtitles are in place)
+for ax = findobj(fig, 'Type', 'axes')'                            % every axes of the figure
+    if isstruct(ax.UserData) && isfield(ax.UserData, 'iconName')  % panels marked by stimTitle
+        xl = xlim(ax); yl = ylim(ax); xlim(ax, xl); ylim(ax, yl); % freeze limits: the icon is placed from them
+        stimIcon(ax, mean(xl), yl(2), ax.UserData.iconName, sizeCm=0.8, dyCm=1.45);   % centred above the two-line stats subtitle
+    end
+end
+end
+
+function binCentreTicks(ax, grp)
+% Replace the crowded range labels ('0-0.5', '0.5-1', with an n row) by the bin centre in mm ('0.25', '0.75'); n stays in the CSV.
+cats = categories(grp);                                           % remaining bin names, in x order
+cen = strings(numel(cats), 1);                                    % centre label per bin
+for k = 1:numel(cats)
+    ab = sscanf(cats{k}, '%f-%f');                                % lower and upper edge in mm
+    assert(numel(ab) == 2, 'Fig6_Depth: bin label %s is not lo-hi.', cats{k});   % loud if the label format changes
+    cen(k) = string(mean(ab));                                    % centre of the bin
+end
+assert(numel(ax.XTick) == numel(cen), 'Fig6_Depth: %d ticks but %d bins.', numel(ax.XTick), numel(cen));   % one label per tick
+set(ax, 'XTickLabel', cellstr(cen), 'XTickLabelRotation', 0);     % centre labels, horizontal
 end

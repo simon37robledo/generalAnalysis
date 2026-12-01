@@ -21,7 +21,13 @@ arguments (Input)
     params.trialHalf string {mustBeMember(params.trialHalf, ["all","odd","even"])} = "all"  % repetitions used: all, or odd/even within each condition (split-half analyses)
     params.keepOnsetsMs double = []      % optional explicit trial subset: onsets (ms, as stimOnFlipTimes) of the trials to use (e.g. low eye movement)
     params.subsetTag string = ""         % cache-name tag, required with keepOnsetsMs (keeps the main caches untouched)
+    params.simSorting struct = struct([]) % simulated sorting (fields t, ic, label, phy_ID, as convertPhySorting2tIc) for
+                                         %   null/power simulations on the real trial layout (SFig2_StripeNullCheck, 2026-11-30);
+                                         %   when given, no cache is read or written and every simulated unit is analysed
 end
+useSim = ~isempty(params.simSorting);                       % simulation mode: spikes come from params.simSorting
+assert(~useSim || ~params.AllResponsiveNeurons, 'CalculateReceptiveFields:simResponsive', ...
+    'simSorting needs AllResponsiveNeurons=false (the real p-values do not belong to simulated units).');   % never select simulated units by real stats
 
 if params.inputParams,disp(params),return,end
 
@@ -36,7 +42,7 @@ assert(isempty(params.keepOnsetsMs) || strlength(params.subsetTag) > 0, 'Calcula
     'keepOnsetsMs needs a subsetTag, so the subset gets its own cache.');   % never overwrite the all-trial cache with a subset
 if strlength(params.subsetTag) > 0, halfTag = halfTag + "-" + params.subsetTag; end   % e.g. "-eyeStill"
 cacheFile = char(sprintf("%s-Speed-%d%s.mat", filename, params.speed, halfTag));   % one cache per speed and half
-if isfile(cacheFile) && ~params.overwrite
+if isfile(cacheFile) && ~params.overwrite && ~useSim         % a simulation never loads the real cache
     if nargout==1
         fprintf('Loading saved results from file.\n');
         results=load(cacheFile);                                 % cached result for this speed and half
@@ -56,7 +62,11 @@ else
     Stats = obj.StatisticsPerNeuron;
 end
 
-p = obj.dataObj.convertPhySorting2tIc(obj.spikeSortingFolder);
+if useSim
+    p = params.simSorting;                                   % simulated spikes on the real trial layout
+else
+    p = obj.dataObj.convertPhySorting2tIc(obj.spikeSortingFolder);
+end
 phy_IDg = p.phy_ID(string(p.label') == 'good');
 label  = string(p.label');
 goodU  = p.ic(:, label == 'good');
@@ -649,7 +659,9 @@ for t = 1:numel(IndexDiv)
             S.RFuShuffST = RFuShuffST;
             S.gridSpikeRate = gridSpikeRate;
             S.gridSpikeRateShuff = gridSpikeRateShuff;
-            save(cacheFile,'-struct','S');                       % cache for this speed and half
+            if ~useSim                                           % a simulation never writes the real cache
+                save(cacheFile,'-struct','S');                   % cache for this speed and half
+            end
             results =  S;
         end
     end

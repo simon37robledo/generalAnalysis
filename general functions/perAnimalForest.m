@@ -80,14 +80,14 @@ ylim(ax, [-0.4, yy - 0.3]);                                          % room for 
 xl = xlim(ax);                                                       % header x position = right edge
 for s = 1:numel(structPaths)
     y0 = min(y(T.group == groupLabels(s)));                          % first row of this group
-    text(ax, xl(2), y0 - 0.75, groupLabels(s), 'FontWeight', 'bold', 'FontSize', 8, ...
+    text(ax, xl(2), y0 - 0.75, groupLabels(s), 'FontWeight', 'bold', 'FontSize', figStyle().annot, ...   % shared annotation size
         'HorizontalAlignment', 'right', 'Interpreter', 'none');      % group (species) header
 end
 if isempty(params.xLabel)
     params.xLabel = sprintf('%s - %s, %s', pair{1}, pair{2}, metric);   % default axis label
 end
-xlabel(ax, params.xLabel);
-set(ax, 'FontSize', 8, 'FontName', 'helvetica', 'TickDir', 'out', 'Box', 'off');   % house style
+xlabel(ax, params.xLabel, 'FontSize', figStyle().label);          % x label at the shared label size
+set(ax, 'FontSize', figStyle().axes, 'FontName', 'helvetica', 'TickDir', 'out', 'Box', 'off');   % house style; shared axes font size
 if ~isempty(params.outName)
     pf = 'W:\Large_scale_mapping_NP\Paper_figs';                     % outputs go to Paper_figs
     exportgraphics(fig, fullfile(pf, [paperFigPrefix() params.outName '.jpg']), 'Resolution', 300);   % panel

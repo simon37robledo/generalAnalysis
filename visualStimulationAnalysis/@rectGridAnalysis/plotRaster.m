@@ -298,7 +298,9 @@ for u = eNeuron
 
     hold(ax, 'off')
 
-    title(t,sprintf('Rect-GRid-raster-U%d-PhyU-%dpval-%s',u,phy_IDg(u),num2str(pvals(2,ur),'%.4f')))
+    if ~params.PaperFig                                           % paper/talk panels: no title (it was clipped at the panel edge; the caption names the unit, 2026-12-01)
+        title(t,sprintf('Rect-GRid-raster-U%d-PhyU-%dpval-%s',u,phy_IDg(u),num2str(pvals(2,ur),'%.4f')))   % diagnostic title: unit, phy ID, p
+    end
     ylabel(t,sprintf('%d Trials/Location',nTrials*mergeTrials),'FontSize',10,'FontName','helvetica')
     xlabel(t,'Time','FontSize',10,'FontName','helvetica')
     

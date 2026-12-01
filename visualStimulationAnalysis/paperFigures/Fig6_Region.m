@@ -151,10 +151,10 @@ for what = ["responsive", "z", "delta rate"]                      % fraction res
 end
 
 % MB - SB z by region (units present in both blocks, responsive to either)
-fig = figure('Position', [100 100 1300 330]); tl = tiledlayout(1, 3, 'TileSpacing', 'compact');
+fig = figure('Position', [100 100 1500 330]); tl = tiledlayout(1, 4, 'TileSpacing', 'compact');   % 4 tiles: swarm (2) + forest + a legend tile of its own, so the legend no longer covers the forest text (2026-11-30 layout fix)
 k = find([meas.prefix] == "MB - SB z");                           % measure index
 swarmStats = [swarmStats; drawMeasure(tl, meas(k), tests, anAll, regAll, 'z_{MB} - z_{SB}', 'MB - SB', 98)];
-animalLegend(nexttile(tl, 3), anAll, cmap);                       % legend
+axLeg = nexttile(tl, 4); animalLegend(axLeg, anAll, cmap); axis(axLeg, 'off');   % legend in the fourth tile; its empty axes hidden
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_MBminusSB_z.jpg']), 'Resolution', 300);
 
 % Localized-motion selectivity (spatial tuning index, stripe RFs) and direction selectivity (DSI)
@@ -186,8 +186,8 @@ fprintf('Fig6_Region depth by region: %d of %d recording x region cells have < 5
 tb = table(medD(keep), categorical(rg(keep), regAll, 'Ordinal', true), an(keep), ex(keep), nU(keep), ...
     'VariableNames', {'value', 'group', 'animal', 'insertion', 'n'});   % input of plotGroupSwarm
 fig = figure('Position', [100 100 760 440]); ax = axes(fig);
-stDepth = plotGroupSwarm(ax, tb, level="insertion", anAll=anAll, ylabel='Median atlas depth per recording (\mum)');
-set(ax, 'YDir', 'reverse'); title(ax, 'Depth of each region (dots: recordings)');
+stDepth = plotGroupSwarm(ax, tb, level="insertion", anAll=anAll, ylabel='Median atlas depth per recording (\mum)', shortLabels=true);   % short tick labels: name + n only (2026-11-30 layout fix)
+set(ax, 'YDir', 'reverse', 'XTickLabelRotation', 30); title(ax, 'Depth of each region (dots: recordings)');   % tilted region names: horizontal ones overlapped (2026-11-30 layout fix)
 animalLegend(ax, anAll, cmap);                                    % legend
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_depth.jpg']), 'Resolution', 300);
 writetable(stDepth, fullfile(d.paperFigs, 'Fig6_region_depth_stats.csv'));
@@ -305,9 +305,9 @@ disp(wt);
 writetable(wt, fullfile(d.paperFigs, 'Fig6_region_MBvsSB_within.csv'));   % supplementary table
 writetable(loaoRows, fullfile(d.paperFigs, 'Fig6_region_MBvsSB_within_LOAO.csv'));   % per leave-one-animal-out run (forest panel)
 % Panel: forest of the mean MB - SB per region, one tile per measure (only tested groups drawn with a CI)
-fig = figure('Position', [100 100 1000 760]); tl = tiledlayout(2, 1, 'TileSpacing', 'compact');   % measures stacked (readable on a slide)
+fig = figure('Position', [100 100 800 640]); tl = tiledlayout(2, 1, 'TileSpacing', 'compact');   % measures stacked (readable on a slide)
 for m = measW
-    w = wt(wt.measure == m, :);                                   % rows of this measure
+    w = wt(wt.measure == m & wt.region ~= "All atlas units", :);   % rows of this measure; the pooled reference row stays in the CSV but is not drawn (2026-11-30 talk feedback)
     txt = strings(height(w), 1);                                  % annotation per row
     for i = 1:height(w)
         if isnan(w.p(i)), continue; end                           % untested: plotTestForest prints the note
@@ -320,10 +320,10 @@ for m = measW
     lim = max(abs([F.est; F.lo; F.hi]), [], 'omitnan') * 1.15;    % symmetric x range
     ax = nexttile(tl);
     xl = 'z_{MB} - z_{SB} [95% CI]'; if m == "delta rate", xl = '\Delta rate MB - SB (spk/s) [95% CI]'; end   % axis label with units
-    plotTestForest(ax, F, xlim=[-lim lim], xlabel=xl, textWidth=1.6, fontSize=9);   % larger text for the slide
+    plotTestForest(ax, F, xlim=[-lim lim], xlabel=xl, textWidth=1.6, fontSize=figStyle().annot);   % shared annotation size (forest rows; smaller figure so the text reads at slide scale, 2026-11-30)
     xticks(ax, 'auto'); tk = xticks(ax);                          % automatic ticks (only 0 was labelled otherwise)
     xticks(ax, tk(tk >= -lim & tk <= lim));                       % ticks only under the data range, not under the text column
-    title(ax, "MB minus SB within each region: " + m);
+    title(ax, "MB minus SB within each region: " + m, 'FontSize', figStyle().title);   % shared title size
 end
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'region_MBvsSB_within.jpg']), 'Resolution', 300);
 
@@ -352,8 +352,10 @@ else
         'VariableNames', {'value', 'group', 'animal', 'insertion', 'n'});
 end
 ax1 = nexttile(tl, [1 2]);                                        % swarm tile (two tiles wide)
-st = plotGroupSwarm(ax1, tb, level=level, anAll=anAll, ylabel=ylab, clipPct=clipP);
+st = plotGroupSwarm(ax1, tb, level=level, anAll=anAll, ylabel=ylab, clipPct=clipP, shortLabels=true);   % tick labels = region name + n only, horizontal (rec / animal counts stay in the CSV; 2026-11-30 layout fix)
+ax1.XTickLabelRotation = 30;                                      % tilt the region names so 'Ant. dors. ctx' and 'Post. dors. ctx' no longer touch (2026-11-30 layout fix)
 title(ax1, ttl, 'Interpreter', 'none');
+if figStyle().stimIcons, iconTitle(ax1, ttl); end                 % icon at the left of the title instead of the stimulus abbreviation (switch off by default)
 st.measure = repmat(m.prefix, height(st), 1);                     % label of the numbers
 
 rows = tests(tests.measure == m.prefix, :);                       % region tests of this measure
@@ -363,8 +365,34 @@ F = table(rows.region, rows.diff, rows.ciLo, rows.ciHi, ...
 lim = max(abs([F.est; F.lo; F.hi]), [], 'omitnan') * 1.1;         % symmetric x range of the contrasts
 if isempty(lim) || isnan(lim) || lim == 0, lim = 1; end           % nothing testable: dummy range
 ax2 = nexttile(tl);                                               % forest tile
-plotTestForest(ax2, F, xlim=[-lim lim], xlabel='region - other regions', textWidth=2.2, fontSize=6);
-title(ax2, 'Within-recording contrast', 'FontSize', 8);
+plotTestForest(ax2, F, xlim=[-lim lim], xlabel='region - other regions', textWidth=2.2, fontSize=figStyle().small);   % shared small-text size (was 6)
+title(ax2, 'Within-recording contrast', 'FontSize', figStyle().title, 'FontWeight', 'normal');   % shared title size (was 8)
+end
+
+function iconTitle(ax, ttl)
+% Replace a swarm panel title that names a stimulus ('MB z', 'SB: spatial tuning index', 'MB - SB') by the stimulus icon at
+% the left of the title plus the measure word (2026-11-30 talk feedback). Titles without a stimulus name stay as they are.
+known = ["MB" "SB" "MG" "SG" "MBR" "FFF"];                        % names that have an icon
+tok = strsplit(strtrim(char(ttl)), ' ');                          % words of the title
+first = string(strrep(tok{1}, ':', ''));                          % first word without a trailing colon
+if ~ismember(first, known), return; end                           % no stimulus in the title: keep the text
+isPair = numel(tok) == 3 && strcmp(tok{2}, '-') && ismember(string(tok{3}), known);   % 'MB - SB' difference title
+rest = strjoin(tok(2:end), ' ');                                  % measure word(s) after the stimulus name
+xlim(ax, xlim(ax)); ylim(ax, ylim(ax));                           % freeze the limits (icons are placed from them)
+yl = ylim(ax); xl = xlim(ax);                                     % top-left corner of the axes in data units
+title(ax, ' ', 'FontSize', 22);                                   % blank placeholder: room above the panel for the 0.8 cm icon (as Fig6_RegionExploratory)
+drawnow;                                                          % settle the tiled layout before icons are placed
+oldU = ax.Units; ax.Units = 'centimeters'; pCm = ax.Position; ax.Units = oldU;   % axes size in cm
+dy = 0.55;                                                        % icon centre above the axes top (cm), as Fig6_RegionExploratory
+stimIcon(ax, xl(1), yl(2), first, sizeCm=0.8, dxCm=0.45, dyCm=dy);   % 0.8 cm icon at the left of the title (was 0.6, too small)
+if isPair
+    text(ax, 1.05 / pCm(3), 1 + dy / pCm(4), char(8722), 'Units', 'normalized', 'HorizontalAlignment', 'center', ...
+        'VerticalAlignment', 'middle', 'FontSize', 14, 'Clipping', 'off');   % minus sign between the two icons
+    stimIcon(ax, xl(1), yl(2), string(tok{3}), sizeCm=0.8, dxCm=1.65, dyCm=dy);   % second icon (0.8 cm, right of the minus sign)
+else
+    text(ax, 1.0 / pCm(3), 1 + dy / pCm(4), rest, 'Units', 'normalized', 'HorizontalAlignment', 'left', ...
+        'VerticalAlignment', 'middle', 'FontSize', figStyle().title, 'Interpreter', 'none', 'Clipping', 'off');   % measure word right of the icon
+end
 end
 
 function s = ylabFor(what)

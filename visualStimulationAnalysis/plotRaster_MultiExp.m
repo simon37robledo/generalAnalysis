@@ -1945,7 +1945,7 @@ for s = 1:nStim
     ax = axAll(s);
 
     if isempty(data)
-        title(ax, shortName, 'FontName', 'helvetica', 'FontSize', 8);
+        title(ax, shortName, 'FontName', 'helvetica', 'FontSize', figStyle().title);   % shared title size
         axis(ax, 'off');                                                 % nothing to plot
         continue
     end
@@ -2064,12 +2064,12 @@ for s = 1:nStim
                 yline(ax, lastInBin + 0.5, 'k-', 'LineWidth', 1.2);     % horizontal separator
                 text(ax, labelX, lastInBin - size(data,1)*0.02, ...
                     binLabelsDepth{edge-1}, ...
-                    'Color', 'w', 'FontSize', 6, 'FontName', 'helvetica', ...
+                    'Color', 'w', 'FontSize', figStyle().small, 'FontName', 'helvetica', ...
                     'HorizontalAlignment', 'left', 'VerticalAlignment', 'top');
             end
         end
         text(ax, labelX, size(data,1), binLabelsDepth{3}, ...           % deepest bin label
-            'Color', 'w', 'FontSize', 6, 'FontName', 'helvetica', ...
+            'Color', 'w', 'FontSize', figStyle().small, 'FontName', 'helvetica', ...
             'HorizontalAlignment', 'left', 'VerticalAlignment', 'top');
     end
 
@@ -2133,7 +2133,7 @@ for s = 1:nStim
     if params.stimTypes(s) == "SDG" && ~isnan(movingOnsetAll(s))
         xline(ax, movingOnsetAll(s)/1000, 'r--', 'LineWidth', 1.0 ...
            , 'LabelHorizontalAlignment', 'left', ...
-            'FontSize', 6);                                              % red dashed line at static→moving transition
+            'FontSize', figStyle().annot);                                              % red dashed line at static→moving transition
     end
 
     xlim(ax, [tAxisSec(1), tAxisSec(end)]);                              % per-stim x range
@@ -2162,9 +2162,9 @@ for s = 1:nStim
     if s == 1
         if params.sortBy == "preferredCategory" && strlength(params.splitCategory(s)) > 0
             ylabel(ax, params.splitCategory(s), ...
-                'FontName', 'helvetica', 'FontSize', 8);                 % category name as ylabel
+                'FontName', 'helvetica', 'FontSize', figStyle().label);                 % category name as ylabel
         else
-            ylabel(ax, 'Neuron #', 'FontName', 'helvetica', 'FontSize', 8);
+            ylabel(ax, 'Neuron #', 'FontName', 'helvetica', 'FontSize', figStyle().label);   % shared label size
         end
     end
 
@@ -2172,10 +2172,14 @@ for s = 1:nStim
     if gridAlignedAll(s)
         titleTxt = {titleTxt, 't = 0: cell crossing'};                   % closest approach to the selected grid cell (not an RF estimate)
     end
-    title(ax, titleTxt, 'FontName', 'helvetica', 'FontSize', 8);
+    if figStyle().stimIcons && matches(string(params.stimTypes(s)), ["MB" "SB" "RG" "MG" "SG" "SDGM" "SDGS" "MBR" "FFF"], 'IgnoreCase', true)   % icon replaces the name and n
+        titleTxt = {' ', ' '};                                           % blank lines keep room above the tile for the icon
+        if gridAlignedAll(s), titleTxt = {' ', ' ', 't = 0: cell crossing'}; end   % keep the alignment caption
+    end
+    title(ax, titleTxt, 'FontName', 'helvetica', 'FontSize', figStyle().title);   % shared title size
 
-    ax.FontName = 'helvetica';                                           % consistent font
-    ax.FontSize = 8;                                                     % readable size
+    ax.FontName = 'helvetica';                                         % consistent font
+    ax.FontSize = figStyle().axes;                                                     % readable size
     ax.YDir     = 'normal';                                              % neuron 1 at bottom
     ax.TickDir  = 'out';                                                 % outward ticks
     ax.Box      = 'off';                                                 % no top/right border
@@ -2193,7 +2197,7 @@ if all(isnan(offStartAll))
 else
     xText = 'Time relative to stimulus onset | offset (s)';              % onset segment, then offset segment
 end
-xlabel(tl, xText, 'FontName', 'helvetica', 'FontSize', 8);
+xlabel(tl, xText, 'FontName', 'helvetica', 'FontSize', figStyle().label);   % shared label size
 
 % ------------------------------------------------------------------
 % Single colorbar on the rightmost tile
@@ -2205,9 +2209,9 @@ else
     cb.Label.String = 'Firing rate (spk/s)';                             % label for raw rates
 end
 cb.Label.FontName = 'helvetica';                                         % colorbar label font
-cb.Label.FontSize = 8;
+cb.Label.FontSize = figStyle().label;   % shared label size
 cb.FontName       = 'helvetica';                                         % tick font
-cb.FontSize       = 8;
+cb.FontSize       = figStyle().axes;   % shared axes size
 
 % ------------------------------------------------------------------
 % FP/FN legend — colors/shapes match the markers drawn in the tile loop
@@ -2237,14 +2241,24 @@ if params.MarkFPnFN && (nFNtotal + nFPtotal + nMismatchTotal) > 0
     hold(axAll(end), 'off');
 
     lg = legend(axAll(end), legHandles, legLabels, 'FontName', 'helvetica', ...
-        'FontSize', 7, 'Box', 'off');
+        'FontSize', figStyle().legend, 'Box', 'off');
     lg.Layout.Tile = 'south';                                            % dedicated row below all panels — no overlap with data or colorbar
 end
 
-nContrib = numel(unique([expAll{:}]));                                  % recordings with >= 1 plotted unit (not the input list:
-                                                                        % recordings without the stimulus or units are skipped)
-sgtitle(sprintf('N = %d recordings', nContrib), ...
-    'FontName', 'helvetica', 'FontSize', 10);                           % super-title
+% Super-title 'N = ... recordings' removed (2026-11-30 talk feedback: the slide caption carries N).
+
+% --- Stimulus icons above each tile instead of the 'MB (n=..)' title text (switch off by default) ---
+if figStyle().stimIcons
+    drawnow;                                                             % settle the tiled layout before icons are placed from the axes positions
+    iconKeys = ["MB" "SB" "RG" "MG" "SG" "SDGM" "SDGS" "MBR" "FFF"];    % names stimIcon can draw (upper case)
+    for s = 1:numel(axAll)
+        if isempty(rasterAll{s}) || ~matches(string(params.stimTypes(s)), iconKeys, 'IgnoreCase', true), continue; end   % empty tile or stimulus without icon: keep the text title
+        xlS = xlim(axAll(s)); ylS = ylim(axAll(s));                      % tile limits (icon is placed from them)
+        dyS = 0.375 + 0.2;                                               % icon centre above the tile top (cm), over the blank title lines
+        if gridAlignedAll(s), dyS = 0.375 + 0.75; end                    % grid-aligned tiles carry a caption line directly above the axes
+        stimIcon(axAll(s), mean(xlS), ylS(2), string(params.stimTypes(s)), dyCm=dyS);   % icon centred above the tile
+    end
+end
 
 % --- Export figure for publication if requested ---
 if params.PaperFig

@@ -1409,23 +1409,30 @@ if params.plot
     %     'FontSize', 9);
 
     ax = gca;
-    ax.YAxis.FontSize = 8; ax.YAxis.FontName = 'helvetica';
-    ax.XAxis.FontSize = 8; ax.XAxis.FontName = 'helvetica';
+    ax.YAxis.FontSize = figStyle().axes; ax.YAxis.FontName = 'helvetica';   % shared axes size (2026-11-30 talk feedback)
+    ax.XAxis.FontSize = figStyle().axes; ax.XAxis.FontName = 'helvetica';   % shared axes size
     set(fig, 'Units', 'centimeters', 'Position', [20 20 5 4]);
     % 0 = as localized as the unit's own shuffled (non-localized) map: the index subtracts the shuffle
     % contrast (2026-11-27, user), so mark it on the per-stimulus axes (not on the MB - SB difference axes).
     if params.indexType == "L_amplitude_diff" && params.subtractShuffle
         for axk = findobj(fig, 'Type', 'axes')'                    % every axes of the figure
             tl = string(axk.XTickLabel);                           % stimulus names on this axes
-            if any(tl == "MB") && any(tl == "SB")                   % per-stimulus panel (the diff panel is labelled MB - SB)
+            if (any(tl == "MB") && any(tl == "SB")) || (figStyle().stimIcons && numel(axk.XTick) == 2)   % per-stimulus panel (the diff panel is labelled MB - SB); with icons the tick text is empty: recognise it by its 2 ticks
                 yl = ylim(axk);                                    % current y range
-                if yl(1) >= 0, ylim(axk, [-0.12 * (yl(2) - yl(1)), yl(2)]); end   % room below 0 for the label: no responsive unit lies below 0 (2026-11-29; was -0.06, label touched the dots); explicit range: 'diff' is a variable in this function
+                if yl(1) >= 0, ylim(axk, [-0.16 * (yl(2) - yl(1)), yl(2)]); end   % room below 0 for the label: no responsive unit lies below 0 (2026-12-01: 0.16, the label sits in this band; 0.12 on 2026-11-29); explicit range: 'diff' is a variable in this function
                 yline(axk, 0, '--', 'Color', [0.4 0.4 0.4]);          % null reference
                 yl = ylim(axk); y0 = (0 - yl(1)) / (yl(2) - yl(1));   % height of the zero line in normalized units (x axis is categorical)
-                text(axk, 0.03, y0, 'shuffled map', 'Units', 'normalized', 'Color', [0.4 0.4 0.4], 'FontSize', 6, ...
-                    'HorizontalAlignment', 'left', 'VerticalAlignment', 'top');   % inside the axes, below the line: clear of the dots above it and of the tick labels
+                text(axk, 0.99, y0, 'shuffled map', 'Units', 'normalized', 'Color', [0.4 0.4 0.4], 'FontSize', figStyle().small, ...   % shared small-text size: the 5 cm panel is crowded (2026-11-30 layout fix)
+                    'HorizontalAlignment', 'right', 'VerticalAlignment', 'top');   % just BELOW the dashed zero line at the right end, in the empty band above the x axis (2026-12-01: above the line it covered SB dots)
             end
         end
+    end
+
+    if figStyle().stimIcons                                        % stimulus icons (drawn and rebuilt on resize by plotSwarmBootstrapWithComparisons; switch off by default)
+        set(fig, 'Position', [20 20 5 5]);                         % a little taller than 5 x 4 cm: room for the icon row under the x axes (the icons follow the resize)
+    end
+    if useBoth                                                     % per-stimulus panels AND the MB - SB difference panel: two axes need more width (2026-11-30 layout fix: icons, p-value and y labels overlapped at 5 cm)
+        set(fig, 'Position', [20 20 10 5.5]);                      % wider figure (cm); the icons follow the resize
     end
 
     statsName = sprintf('SpatialTuningIndex-%s-%s-RF%d-prefDir%d-allResp%d-tp-%d', ...

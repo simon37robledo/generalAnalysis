@@ -370,7 +370,7 @@ if params.plot
     yMaxVis = max(tblStripe.value, [], 'omitnan') * 1.15;  % ensure all dots visible
     pairs   = {'MB','SB'};
     figSwarm = plotSwarmBootstrapWithComparisons(tblStripe, pairs, pStripe, {'value'}, ...
-        yLegend         = 'Stripeness (S = max/min var)', ...
+        yLegend         = 'Stripe score S', ...                % short label so it is not clipped (2026-11-30 layout fix)
         yMaxVis         = yMaxVis, ...
         diff            = false, ...
         showBothAndDiff = false, ...
@@ -379,8 +379,8 @@ if params.plot
         drawLines       = false);
 
     ax = gca;
-    ax.YAxis.FontSize = 8;  ax.YAxis.FontName = 'helvetica';
-    ax.XAxis.FontSize = 8;  ax.XAxis.FontName = 'helvetica';
+    ax.YAxis.FontSize = figStyle().axes;  ax.YAxis.FontName = 'helvetica';   % shared axes font size (2026-11-30 talk feedback)
+    ax.XAxis.FontSize = figStyle().axes;  ax.XAxis.FontName = 'helvetica';   % shared axes font size (2026-11-30 talk feedback)
     set(figSwarm, 'Units', 'centimeters', 'Position', [10 10 5 5]);
 
    if params.PaperFig
@@ -525,15 +525,16 @@ if params.plot
     end
     
     if params.plotLegend
-        legend(lgdH, 'Location','best', 'FontSize',7, 'Box','off');
+        legend(lgdH, 'Location','best', 'FontSize',figStyle().legend, 'Box','off');   % shared legend font size (2026-11-30 talk feedback)
     end
 
     set(gca, 'XTick',1:nG, 'XTickLabel',groupOrder, ...
         'YDir','reverse', 'XLim',[0.5 nG+0.5], ...
-        'FontSize',8, 'FontName','helvetica');
-    ylabel('Depth (\mum)', 'FontSize', 9);
+        'FontSize',figStyle().axes, 'FontName','helvetica');   % shared axes font size (2026-11-30 talk feedback)
+    ylabel('Depth (\mum)', 'FontSize', figStyle().label);   % shared label font size (2026-11-30 talk feedback)
     xtickangle(20);
-    title('Depth: stripe vs responsive non-stripe', 'FontSize', 9);
+    if figStyle().stimIcons, iconGroupTicks(gca, groupOrder); end   % stimulus icons + unit-set word instead of the text ticks (switch off by default)
+    title('Depth: stripe vs responsive non-stripe', 'FontSize', figStyle().title);   % shared title font size (2026-11-30 talk feedback)
     box on;  hold off;
 
 
@@ -604,11 +605,11 @@ if ~isempty(mbStripe) && ismember('stripeBestDir', mbStripe.Properties.VariableN
             figDir = figure('Units','centimeters','Position',[5 5 8 6]);
             bar(counts, 0.6, 'FaceColor', [0.85 0.2 0.2], 'EdgeColor', 'none');
             set(gca, 'XTick', 1:numel(dirNames), 'XTickLabel', dirNames, ...
-                'FontSize', 8, 'FontName', 'helvetica');
-            ylabel('Number of stripe neurons', 'FontSize', 9);
-            xlabel('Ball direction', 'FontSize', 9);
+                'FontSize', figStyle().axes, 'FontName', 'helvetica');   % shared axes font size (2026-11-30 talk feedback)
+            ylabel('Number of stripe neurons', 'FontSize', figStyle().label);   % shared label font size (2026-11-30 talk feedback)
+            xlabel('Ball direction', 'FontSize', figStyle().label);   % shared label font size (2026-11-30 talk feedback)
             title(sprintf('MB stripe best direction (n=%d)', numel(validDir)), ...
-                'FontSize', 9);
+                'FontSize', figStyle().title);   % shared title font size (2026-11-30 talk feedback)
             box off;
 
 
@@ -775,17 +776,17 @@ if exist('stripeDirRad', 'var') && any(~isnan(stripeDirRad))
                 'MarkerSize', 6, 'DisplayName', allAnimalNames{ai});
         end
         if params.plotLegend
-            legend(lgdH, 'Location','best', 'FontSize',7, 'Box','off');
+            legend(lgdH, 'Location','best', 'FontSize',figStyle().legend, 'Box','off');   % shared legend font size (2026-11-30 talk feedback)
         end
 
         set(gca, 'XTick', 1:numel(dirNames), 'XTickLabel', dirNames, ...
             'XLim', [0.5 numel(dirNames)+0.5], ...
-            'FontSize', 8, 'FontName', 'helvetica');
-        ylabel('Stripe neurons per insertion', 'FontSize', 9);
-        xlabel('Ball direction', 'FontSize', 9);
+            'FontSize', figStyle().axes, 'FontName', 'helvetica');   % shared axes font size (2026-11-30 talk feedback)
+        ylabel('Stripe neurons per insertion', 'FontSize', figStyle().label);   % shared label font size (2026-11-30 talk feedback)
+        xlabel('Ball direction', 'FontSize', figStyle().label);   % shared label font size (2026-11-30 talk feedback)
         xtickangle(20);
         title(sprintf('MB stripe direction, per insertion (n=%d insertions)', nInsValid), ...
-            'FontSize', 9);
+            'FontSize', figStyle().title);   % shared title font size (2026-11-30 talk feedback)
         box on;  hold off;
 
         if params.PaperFig
@@ -857,8 +858,8 @@ if params.plot
     animalsS = categories(removecats(mbAll.animal));             % animals with MB units
     colS     = animalColours(animalsS);                          % fixed animal colours
     [~, aIdx] = ismember(string(mbAll.animal), string(animalsS)); % animal of each unit
-    figPD = figure('Units', 'centimeters', 'Position', [5 5 14 6]);   % new panel: score | fraction
-    tiledlayout(figPD, 1, 2, 'TileSpacing', 'compact');           % two tiles
+    figPD = figure('Units', 'centimeters', 'Position', [5 5 17 7]);   % new panel: score | fraction (wider, 2026-11-30 layout fix)
+    tiledlayout(figPD, 1, 2, 'TileSpacing', 'loose');             % loose spacing so the right y label clears the left tile
     ax1 = nexttile; hold(ax1, 'on');                              % tile 1: per-unit ratio swarm
     for k = 1:nDS
         ns = ~isStrS;                                             % non-stripe units: open circles
@@ -868,10 +869,10 @@ if params.plot
             'XJitter', 'density', 'XJitterWidth', 0.6, 'MarkerEdgeColor', 'k', 'LineWidth', 0.3);   % stripe units: filled
     end
     yline(ax1, thrMB, '--k', 'LineWidth', 0.8);                   % calibrated MB threshold (5% of non-responsive units pass)
-    set(ax1, 'XTick', 1:nDS, 'XTickLabel', dirNamesS, 'XLim', [0.4 nDS+0.6], 'FontSize', 8, 'FontName', 'helvetica');
-    ylabel(ax1, 'Stripe score / null 95th pct');                 % ratio; dashed = calibrated threshold
-    xlabel(ax1, 'Ball direction');
-    title(ax1, sprintf('MB, %d units (filled: %d stripe)', height(mbAll), sum(isStrS)), 'FontSize', 7, 'FontWeight', 'normal');
+    set(ax1, 'XTick', 1:nDS, 'XTickLabel', dirNamesS, 'XLim', [0.4 nDS+0.6], 'FontSize', figStyle().axes, 'FontName', 'helvetica');   % shared axes font size (2026-11-30 talk feedback)
+    ylabel(ax1, 'Stripe score / threshold', 'FontSize', figStyle().label);   % ratio; dashed = calibrated threshold (short label so it is not clipped)
+    xlabel(ax1, 'Ball direction', 'FontSize', figStyle().label);   % shared label size
+    fprintf('Per-direction stripe score: MB, %d units (filled: %d stripe)\n', height(mbAll), sum(isStrS));   % was the left panel title; console only (it collided with the right y label)
     ax2 = nexttile; hold(ax2, 'on');                              % tile 2: fraction above threshold
     bar(ax2, 1:nDS, 100 * perDir.fracAboveThr, 0.6, 'FaceColor', [0.75 0.75 0.75], 'EdgeColor', 'none');   % pooled percent
     errorbar(ax2, 1:nDS, 100 * perDir.fracAboveThr, 100 * (perDir.fracAboveThr - perDir.ciLo95), ...
@@ -884,16 +885,15 @@ if params.plot
         plot(ax2, (1:nDS) + (a - (numel(animalsS) + 1) / 2) * 0.05, fA, 'o', 'MarkerSize', 3, ...
             'MarkerFaceColor', colS(a, :), 'MarkerEdgeColor', 'none');   % small offset per animal
     end
-    yLab = max([100 * perDir.ciHi95; fAll(:)]) * 1.04;            % labels above every CI and animal point
+    yLab = max([100 * perDir.ciHi95; fAll(:)]) * 1.04;            % top of the data (CIs and animal points)
     for k = 1:nDS
-        text(ax2, k, yLab, sprintf('%d/%d', perDir.nAboveThr(k), perDir.nUnits(k)), ...
-            'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', 'FontSize', 6, 'FontName', 'helvetica');   % n above / n
+        fprintf('  direction %d: %d/%d units above threshold\n', k, perDir.nAboveThr(k), perDir.nUnits(k));   % counts to the console, not above the bars
     end
-    set(ax2, 'XTick', 1:nDS, 'XTickLabel', dirNamesS, 'XLim', [0.4 nDS+0.6], 'FontSize', 8, 'FontName', 'helvetica');
-    ylim(ax2, [0, max(yLab * 1.15, 1)]);                          % room for the n labels
-    ylabel(ax2, 'Units above threshold (% of MB units)');        % percentage of MB-responsive units
-    xlabel(ax2, 'Ball direction');
-    title(ax2, 'Descriptive (CIs only)', 'FontSize', 7, 'FontWeight', 'normal');   % selection uses the same maps
+    set(ax2, 'XTick', 1:nDS, 'XTickLabel', dirNamesS, 'XLim', [0.4 nDS+0.6], 'FontSize', figStyle().axes, 'FontName', 'helvetica');   % shared axes font size (2026-11-30 talk feedback)
+    ylim(ax2, [0, max(yLab * 1.1, 1)]);                           % small headroom (no count labels any more)
+    ylabel(ax2, '% above threshold', 'FontSize', figStyle().label);   % percentage of MB-responsive units (short label so it is not clipped)
+    xlabel(ax2, 'Ball direction', 'FontSize', figStyle().label);  % shared label size
+    % (the 'Descriptive (CIs only)' title was removed 2026-11-30: selection uses the same maps, CIs only, no test)
     results.figPerDir = figPD;                                    % handle
     if params.PaperFig                                           % paper panel and numbers
         exportgraphics(figPD, fullfile(params.outDir, [paperFigPrefix() 'StripeNeurons_perDirectionScore.jpg']), 'Resolution', 300);
@@ -1001,14 +1001,15 @@ if params.plot && ~isempty(zData)
                 'MarkerFaceColor',animalCmap(ai,:),'MarkerSize',6, ...
                 'DisplayName',allAnimalNames{ai});
         end
-        legend(lgdH,'Location','best','FontSize',7,'Box','off');
+        legend(lgdH,'Location','best','FontSize',figStyle().legend,'Box','off');   % shared legend font size (2026-11-30 talk feedback)
     end
 
     set(gca,'XTick',1:nG,'XTickLabel',groupOrder, ...
-        'XLim',[0.5 nG+0.5],'FontSize',8,'FontName','helvetica');
-    ylabel('Responsiveness (z-score)','FontSize',9);
+        'XLim',[0.5 nG+0.5],'FontSize',figStyle().axes,'FontName','helvetica');   % shared axes font size (2026-11-30 talk feedback)
+    ylabel('Responsiveness (z-score)','FontSize',figStyle().label);   % shared label font size (2026-11-30 talk feedback)
     xtickangle(20);
-    title('Responsiveness: stripe vs non-stripe','FontSize',9);
+    if figStyle().stimIcons, iconGroupTicks(gca, groupOrder); end   % stimulus icons + unit-set word instead of the text ticks (switch off by default)
+    title('Responsiveness: stripe vs non-stripe','FontSize',figStyle().title);   % shared title font size (2026-11-30 talk feedback)
     box on; hold off;
 
     if params.PaperFig
@@ -1087,7 +1088,7 @@ if params.plot && ~isempty(tuneData)
         errorbar(gi, m, m - tuneCI.ciLo95(gi), tuneCI.ciHi95(gi) - m, 'k', 'LineWidth',1.5, 'CapSize',8);   % 95% CI
         plot(gi, m, 'ko', 'MarkerFaceColor','w', 'MarkerSize',7, 'LineWidth',1.5);
         text(gi, min(tuneData.val), sprintf('n=%d', height(rows)), 'HorizontalAlignment','center', ...
-            'VerticalAlignment','top', 'FontSize',7);            % units per group
+            'VerticalAlignment','top', 'FontSize',figStyle().small);            % units per group   % shared small font size (2026-11-30 talk feedback)
     end
 
     % No comparison brackets: the stripe vs non-stripe comparison is descriptive
@@ -1101,14 +1102,14 @@ if params.plot && ~isempty(tuneData)
                 'MarkerFaceColor',animalCmap(ai,:),'MarkerSize',6, ...
                 'DisplayName',allAnimalNames{ai});
         end
-        legend(lgdH,'Location','best','FontSize',7,'Box','off');
+        legend(lgdH,'Location','best','FontSize',figStyle().legend,'Box','off');   % shared legend font size (2026-11-30 talk feedback)
     end
 
     set(gca,'XTick',1:nG,'XTickLabel',tuneOrder, ...
-        'XLim',[0.5 nG+0.5],'FontSize',8,'FontName','helvetica');
-    ylabel('Selectivity index','FontSize',9);
+        'XLim',[0.5 nG+0.5],'FontSize',figStyle().axes,'FontName','helvetica');   % shared axes font size (2026-11-30 talk feedback)
+    ylabel('Selectivity index','FontSize',figStyle().label);   % shared label font size (2026-11-30 talk feedback)
     xtickangle(20);
-    title('Direction/orientation tuning: MB stripe vs non-stripe','FontSize',9);
+    title('Direction/orientation tuning: MB stripe vs non-stripe','FontSize',figStyle().title);   % shared title font size (2026-11-30 talk feedback)
     box on; hold off;
 
     if params.PaperFig
@@ -1221,14 +1222,15 @@ if params.plot && ~isempty(idxData) && any(~isnan(idxData.val))
                 'MarkerFaceColor',animalCmap(ai,:),'MarkerSize',6, ...
                 'DisplayName',allAnimalNames{ai});
         end
-        legend(lgdH,'Location','best','FontSize',7,'Box','off');
+        legend(lgdH,'Location','best','FontSize',figStyle().legend,'Box','off');   % shared legend font size (2026-11-30 talk feedback)
     end
 
     set(gca,'XTick',1:nG,'XTickLabel',idxOrder, ...
-        'XLim',[0.5 nG+0.5],'FontSize',8,'FontName','helvetica');
-    ylabel(params.indexType, 'FontSize',9, 'Interpreter','none');
+        'XLim',[0.5 nG+0.5],'FontSize',figStyle().axes,'FontName','helvetica');   % shared axes font size (2026-11-30 talk feedback)
+    ylabel(params.indexType, 'FontSize',figStyle().label, 'Interpreter','none');   % shared label font size (2026-11-30 talk feedback)
     xtickangle(20);
-    title('Spatial tuning index: stripe vs non-stripe','FontSize',9);
+    if figStyle().stimIcons, iconGroupTicks(gca, idxOrder); end   % stimulus icons + unit-set word instead of the text ticks (switch off by default)
+    title('Spatial tuning index: stripe vs non-stripe','FontSize',figStyle().title);   % shared title font size (2026-11-30 talk feedback)
     box on; hold off;
 
     if params.PaperFig
@@ -1335,14 +1337,14 @@ for si = 1:numel(stimSpecs)
                     'Color', animalCmap(ai,:), 'MarkerFaceColor', animalCmap(ai,:), ...
                     'MarkerSize', 6, 'DisplayName', allAnimalNames{ai});
             end
-            legend(lgdH, 'Location','best', 'FontSize',7, 'Box','off');
+            legend(lgdH, 'Location','best', 'FontSize',figStyle().legend, 'Box','off');   % shared legend font size (2026-11-30 talk feedback)
         end
 
-        set(gca, 'FontSize', 8, 'FontName', 'helvetica');
-        xlabel('Stripe score (stripeBestScore)', 'FontSize', 9);
-        ylabel('Responsiveness z-score', 'FontSize', 9);
+        set(gca, 'FontSize', figStyle().axes, 'FontName', 'helvetica');   % shared axes font size (2026-11-30 talk feedback)
+        xlabel('Stripe score (stripeBestScore)', 'FontSize', figStyle().label);   % shared label font size (2026-11-30 talk feedback)
+        ylabel('Responsiveness z-score', 'FontSize', figStyle().label);   % shared label font size (2026-11-30 talk feedback)
         title(sprintf('%s: rho=%.3f, 95%%CI[%.3f,%.3f], p=%.4f, n=%d', ...
-            label, rho, ci(1), ci(2), pVal, n), 'FontSize', 8);
+            label, rho, ci(1), ci(2), pVal, n), 'FontSize', figStyle().title);   % shared title font size (2026-11-30 talk feedback)
         box on;  hold off;
 
         if params.PaperFig
@@ -1467,4 +1469,26 @@ function [zScore, phyIDg] = computeResponsivenessZ(vsObj, zp) %#ok<INUSD>
     end
     assert(numel(zScore) == numel(phyIDg), ...
         'computeResponsivenessZ: %d z-scores for %d good units.', numel(zScore), numel(phyIDg));  % unit alignment
+end
+
+function iconGroupTicks(ax, groups)
+% iconGroupTicks  Replace 'MB stripe' / 'SB resp' style x tick text by the stimulus icon plus the unit-set word under it
+% (2026-11-30 talk feedback). Groups whose first word is not a stimulus keep their text ticks.
+g = string(groups(:))';                                           % row of group names
+stim = strings(size(g)); rest = strings(size(g));                 % stimulus word and unit-set word of each group
+for i = 1:numel(g)                                                % split each name at its first space
+    tok = strsplit(char(g(i)), ' ');                              % words of the name
+    stim(i) = string(tok{1}); rest(i) = string(strjoin(tok(2:end), ' '));   % stimulus, remainder ('stripe' / 'resp')
+end
+if ~all(ismember(stim, ["MB" "SB" "MG" "SG" "MBR" "FFF"])), return; end   % not a stimulus group: keep the text ticks
+ax.Units = 'normalized'; p = ax.Position;                         % current axes box
+top = p(2) + p(4); p(2) = 0.24; p(4) = top - 0.24; ax.Position = p;   % raise the bottom to 24% of the figure, keep the top
+drawnow;                                                          % settle the layout before icons are placed
+stimIconTicks(ax, stim, ticks=1:numel(g));                        % icons under the columns (removes the tick text)
+xlI = xlim(ax);                                                   % x limits, to place the text under each column
+oldU = ax.Units; ax.Units = 'centimeters'; hCm = ax.Position(4); ax.Units = oldU;   % axes height in cm
+for i = 1:numel(g)
+    text(ax, (i - xlI(1)) / (xlI(2) - xlI(1)), -(0.15 + 0.75 + 0.12) / hCm, rest(i), 'Units', 'normalized', ...
+        'HorizontalAlignment', 'center', 'VerticalAlignment', 'top', 'FontSize', figStyle().axes, 'Clipping', 'off');   % unit-set word under the icon
+end
 end

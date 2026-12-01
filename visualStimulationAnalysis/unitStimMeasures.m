@@ -1,4 +1,4 @@
-function M = unitStimMeasures(NP, stim)
+function M = unitStimMeasures(NP, stim, cacheTag)                  % cacheTag (optional): read a tagged stats cache instead
 % unitStimMeasures  Per-unit responsiveness measures of one stimulus, from the
 %   figure-design StatisticsPerNeuron cache (bare call: errors if stale).
 %
@@ -19,7 +19,15 @@ try
 catch
     return                                                         % stimulus absent from this recording
 end
-S = o.StatisticsPerNeuron;                                         % figure-design statistics
+if nargin < 3 || strlength(string(cacheTag)) == 0
+    S = o.StatisticsPerNeuron;                                     % figure-design statistics
+else                                                               % tagged side analysis (e.g. "onset300", 2026-11-30): read-only load,
+    tagFile = fullfile(o.visualStimAnalysisFolder, "StatisticsPerNeuron_" + string(cacheTag) + ".mat");   % never a recompute
+    assert(isfile(tagFile), 'unitStimMeasures:noTaggedCache', 'No tagged stats cache %s (run the tagged AllExpAnalysis first).', tagFile);
+    S = load(tagFile);                                             % the tagged statistics
+    assert(isfield(S, 'params') && string(S.params.cacheTag) == string(cacheTag), ...
+        'unitStimMeasures:tagMismatch', '%s does not carry cacheTag %s.', tagFile, cacheTag);   % right file
+end
 switch stim
     case "MB"
         f = fieldnames(S); f = f(startsWith(string(f), "Speed"));  % speed sub-fields

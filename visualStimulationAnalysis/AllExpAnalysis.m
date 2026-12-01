@@ -100,6 +100,10 @@ arguments
                                                     %   grid test only). Requires exclusionTag.
     params.exclusionTag     string          = ""    % Suffix of the tagged stats caches and of every output
                                                     %   ('_<tag>'), so the main run is never overwritten.
+    params.statsTag         string          = ""    % Side analysis with a different test design (2026-11-30, e.g. "onset300":
+                                                    %   MB first 300 ms vs SB ON window): every stimulus reads/writes the
+                                                    %   tagged stats cache (StatisticsPerNeuron cacheTag) and every output
+                                                    %   gets '_<tag>', so figure caches and outputs are never touched.
     params.presence (1,1) string {mustBeMember(params.presence, ["allBlocks","perStimulus"])} = "allBlocks"
                                                     % Unit presence (2026-11-18, sensitivity analysis):
                                                     %   "allBlocks"   units present during EVERY compared block,
@@ -343,6 +347,11 @@ if ~isempty(params.excludeTrials)                               % trial-exclusio
     nameOfFile = strrep(nameOfFile, '.mat', ['_' char(params.exclusionTag) '.mat']);   % separate cache, panels and struct
 else
     assert(strlength(params.exclusionTag) == 0, 'AllExpAnalysis: exclusionTag given without excludeTrials.');   % tag alone would mislabel a main run
+end
+if strlength(params.statsTag) > 0                               % side analysis with its own test design
+    assert(isempty(params.excludeTrials), 'AllExpAnalysis: statsTag and excludeTrials cannot be combined.');   % one cache tag per run
+    assert(isvarname(char("x" + params.statsTag)), 'AllExpAnalysis: statsTag must be letters, digits, underscores.');   % used in file names
+    nameOfFile = strrep(nameOfFile, '.mat', ['_' char(params.statsTag) '.mat']);   % separate cache, panels and struct
 end
 isPerStim = params.presence == "perStimulus";                   % unpaired, per-block presence (sensitivity analysis)
 if isPerStim
@@ -1084,7 +1093,7 @@ printStatsSummary('Z-score', summaryStats.Zscore, pValRes);
 % Apply consistent font formatting to all axes in the figure
 ax = findobj(fig, 'Type', 'axes');
 for i = 1:numel(ax)
-    formatAxes(ax(i), 8, 'helvetica');
+    formatAxes(ax(i), figStyle().axes, 'helvetica');   % shared axes font size (2026-11-30 talk feedback)
 end
 
 % Set figure size and colour map
@@ -1102,7 +1111,7 @@ end
 
 ax = findobj(figAllDiffs, 'Type', 'axes');
 for i = 1:numel(ax)
-    formatAxes(ax(i), 8, 'helvetica');
+    formatAxes(ax(i), figStyle().axes, 'helvetica');   % shared axes font size (2026-11-30 talk feedback)
 end
 
 if ~isempty(figAllDiffs)
@@ -1182,7 +1191,7 @@ else
 
     ax = findobj(fig, 'Type', 'axes');                             % consistent font formatting
     for i = 1:numel(ax)
-        formatAxes(ax(i), 8, 'helvetica');
+        formatAxes(ax(i), figStyle().axes, 'helvetica');   % shared axes font size (2026-11-30 talk feedback)
     end
     figure(fig);
     set(fig, 'Units', 'centimeters', 'Position', [20 20 10 6]);    % same size as the other swarms
@@ -1382,7 +1391,7 @@ annotStr = {sprintf('%d units, %d responsive', totalSomatic, totalResp), ...
 % Apply consistent font formatting
 ax = findobj(fig, 'Type', 'axes');
 for i = 1:numel(ax)
-    formatAxes(ax(i), 8, 'helvetica');
+    formatAxes(ax(i), figStyle().axes, 'helvetica');   % shared axes font size (2026-11-30 talk feedback)
 end
 
 % Set figure size and labels
@@ -1412,12 +1421,8 @@ end
 legend(axFr, hLeg, fracAnimals, 'Box', 'off', 'FontSize', 5, 'Location', 'eastoutside');   % animal names
 set(fig, 'Position', [20 20 7 7]);                                  % 2 cm wider: room for the legend
 
-% Add bottom annotation with neuron counts (two lines under the axes)
-annotation(fig, 'textbox', [0.05, 0.0, 0.9, 0.1], ...
-    'String', annotStr, 'EdgeColor', 'none', ...
-    'FontSize', 6, 'FontWeight', 'normal', ...                      % legible when printed
-    'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', ...
-    'FitBoxToText', false);
+% Neuron counts go to the console, not onto the panel (the footer text overlapped the x-axis icons; 2026-11-30 layout fix)
+fprintf('%s %s\n', annotStr{1}, annotStr{2});                        % e.g. "1082 units, 409 responsive (MB 337, SB 166)"
 
 % Save figure if PaperFig mode is active
 if params.PaperFig
@@ -1894,6 +1899,9 @@ function stats = runStimStats(vsObj, params, catLevels, lockSpec, objKey, ex)   
                 numel(params.excludeTrials{row, 3}), params.exclusionTag);   % report each exclusion
         end
     end
+    if strlength(params.statsTag) > 0                        % side analysis: every object uses the tagged cache
+        exclArgs = {'cacheTag', params.statsTag};            % never the figure cache (statsTag excludes excludeTrials)
+    end
 
     vsObj.ResponseWindow( ...                                % Step 1: response traces + condition matrix
         'overwrite',      params.overwriteResponse, ...
@@ -2103,7 +2111,7 @@ function fig = plotPairScatter(tbl, compLabels, metric, cmap, animalIdx, labelMa
     colormap(fig, cmap);
 
     % Consistent font formatting and figure size
-    formatAxes(gca, 8, 'helvetica');
+    formatAxes(gca, figStyle().axes, 'helvetica');   % shared axes font size (2026-11-30 talk feedback)
     set(fig, 'Units', 'centimeters', 'Position', [20 20 5.5 5.5]);    % 0.5 cm larger: room for the longer axis labels
     axS = gca; axS.Units = 'normalized';                              % axes position as fractions of the figure
     axS.Position = [0.22, 0.20, 0.70, 0.68];                          % fixed margins: x label no longer clipped (2026-11-13)

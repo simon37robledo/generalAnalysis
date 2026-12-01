@@ -84,6 +84,8 @@ end
 for ex = [97]                                                     % MB example recording
     NP = loadNPclassFromTable(ex);
     vs = linearlyMovingBallAnalysis(NP);
-    vs.plotRaster('exNeuronsPhyID', 357, 'overwrite', true, 'MergeNtrials', 1, 'PaperFig', true, OneLuminosity='white', OneDirection='up', bin=20)
+    vs.plotRaster('exNeuronsPhyID', 357, 'overwrite', true, 'MergeNtrials', 1, 'PaperFig', true, OneLuminosity='white', OneDirection='up', bin=20, OffsetInsets=true)   % insets: screen path of each block (2026-11-30)
+    vsSB = rectGridAnalysis(NP);                                  % the SAME unit's static-ball response (talk feedback 2026-11-30)
+    vsSB.plotRaster(MergeNtrials=1, overwrite=true, AllResponsiveNeurons=false, exNeuronsPhyID=357, exNeurons=[], selectedLum=255, oneTrial=true, PaperFig=true)   % phy 357, SB
     colorbarLims = vs.PlotReceptiveFields('exNeurons', 1, 'overwrite', true, 'OneDirection', 'up', 'OneLuminosity', 'white', 'PaperFig', true);   % phy 357: position 1 (unchanged)
 end

@@ -7,6 +7,7 @@
 % Cross-animal statistics: hierBootMatchFreq (animal, insertion), leave-one-animal-out.
 
 d = figureDesign();                                               % shared design
+fs = figStyle();                                                  % shared font sizes (2026-11-30 talk feedback: text too small)
 paperFigPrefix('fig5');                                           % saved panels are named fig5_<panel>
 stims  = ["MB", "SDGm", "MBR"];                                   % compared stimuli
 stimLab = replace(stims, "SDGm", "MG");                           % names shown on the panels (as in the other figures)
@@ -55,9 +56,13 @@ disp(fr);
 fig = figure('Position', [100 100 420 360]); hold on;
 bar(1:numel(stims), fr.fracDS, 0.6, 'FaceColor', [0.7 0.7 0.7]);
 errorbar(1:numel(stims), fr.fracDS, fr.fracDS - fr.ciLo, fr.ciHi - fr.fracDS, 'k.', 'LineWidth', 1.2);
-yline(0.05, 'r--', 'chance');                                     % expected under H0
-set(gca, 'XTick', 1:numel(stims), 'XTickLabel', stimLab); ylabel('Fraction direction-selective');   % panel names
-title('Direction-selective units (p < 0.05)');
+yline(0.05, 'r--', 'chance', 'FontSize', fs.annot);               % expected under H0; shared annotation size
+set(gca, 'XTick', 1:numel(stims), 'XTickLabel', stimLab, 'FontSize', fs.axes); ylabel('Fraction direction-selective', 'FontSize', fs.label);   % panel names; shared axes / label sizes
+if fs.stimIcons                                                   % stimulus icons instead of the MB / MG / MBR tick text (switch off by default)
+    axI = gca; drawnow; axI.Position([2 4]) = [0.2 0.72]; drawnow;   % settle the layout, then leave a bottom margin for the icons
+    stimIconTicks(axI, stims, ticks=1:numel(stims));              % icons under the three columns (SDGm is drawn as MG)
+end
+% Panel title removed (2026-11-30 talk feedback: the slide caption carries the message).
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'DirectionSelective_fraction.jpg']), 'Resolution', 300);
 writetable(fr, fullfile(d.paperFigs, 'Fig5_fraction_direction_selective.csv'));
 
@@ -67,23 +72,30 @@ writetable(fr, fullfile(d.paperFigs, 'Fig5_fraction_direction_selective.csv'));
 % Units selective by the permutation test (pDSI < 0.05) are outlined in black.
 fig = figure('Position', [100 100 570 380]); hold on;             % wider than before: room for the animal legend
 anAll = unique(A.animal); cmap = animalColours(anAll);            % fixed color per animal, as in every other figure
+rsJ = RandStream('twister', 'Seed', 1);                           % private jitter stream: the global RNG (bootstraps below) is left untouched
 for k = 1:numel(stims)
     a = A(A.stim == stims(k), :);
     [~, ai] = ismember(a.animal, anAll);
     sel = a.pDSI < 0.05;                                          % direction-selective units
-    swarmchart(k * ones(sum(~sel), 1), a.DSIcorr(~sel), 14, cmap(ai(~sel), :), 'filled', 'MarkerFaceAlpha', 0.5, 'XJitterWidth', 0.5);   % not selective
-    swarmchart(k * ones(sum(sel), 1), a.DSIcorr(sel), 18, cmap(ai(sel), :), 'filled', 'MarkerEdgeColor', 'k', 'XJitterWidth', 0.5);       % selective
+    xj = k + 0.5 * (rand(rsJ, height(a), 1) - 0.5);               % ONE x jitter per unit (width 0.5), shared by selective and non-selective units so they intermix
+    scatter(xj(~sel), a.DSIcorr(~sel), 14, cmap(ai(~sel), :), 'filled', 'MarkerFaceAlpha', 0.35, 'MarkerEdgeColor', 'none');   % not selective: faint, no edge
+    scatter(xj(sel), a.DSIcorr(sel), 18, cmap(ai(sel), :), 'filled', 'MarkerEdgeColor', 'k');       % selective: filled with a black edge
     b = hierBootMatchFreq(a.DSIcorr, nBoot, double(categorical(a.animal)), a.exp);   % animal, then insertion
     errorbar(k, mean(b), mean(b) - prctile(b, 2.5), prctile(b, 97.5) - mean(b), 'k', 'LineWidth', 1.5, 'CapSize', 8);
 end
 yline(0, 'k:');                                                   % chance level
-hAn = gobjects(numel(anAll), 1);                                  % one legend entry per animal
-for k = 1:numel(anAll)
-    hAn(k) = plot(NaN, NaN, 'o', 'MarkerFaceColor', cmap(k, :), 'MarkerEdgeColor', 'none', 'DisplayName', anAll(k));   % invisible marker carrying the colour
+anLeg = anAll(ismember(anAll, A.animal(ismember(A.stim, stims) & isfinite(A.DSIcorr))));   % only animals with a plotted point in this panel
+hAn = gobjects(numel(anLeg), 1);                                  % one legend entry per animal present
+for k = 1:numel(anLeg)
+    hAn(k) = plot(NaN, NaN, 'o', 'MarkerFaceColor', animalColours(anLeg(k)), 'MarkerEdgeColor', 'none', 'DisplayName', anLeg(k));   % invisible marker carrying the registry colour
 end
-legend(hAn, 'Location', 'eastoutside', 'FontSize', 7, 'Box', 'off');   % animal colours, outside the data
-set(gca, 'XTick', 1:numel(stims), 'XTickLabel', stimLab); ylabel('DSI - chance DSI');   % panel names
-title('Direction selectivity above chance (black outline: p < 0.05)');
+legend(hAn, 'Location', 'eastoutside', 'FontSize', fs.legend, 'Box', 'off');   % animal colours, outside the data; shared legend size
+set(gca, 'XTick', 1:numel(stims), 'XTickLabel', stimLab, 'FontSize', fs.axes); ylabel('DSI - chance DSI', 'FontSize', fs.label);   % panel names; shared axes / label sizes
+if fs.stimIcons                                                   % stimulus icons instead of the MB / MG / MBR tick text (switch off by default)
+    axI = gca; drawnow; axI.Position([2 4]) = [0.2 0.72]; drawnow;   % settle the layout, then leave a bottom margin for the icons
+    stimIconTicks(axI, stims, ticks=1:numel(stims));              % icons under the three columns (SDGm is drawn as MG)
+end
+% Panel title removed (2026-11-30 talk feedback: the slide caption carries the message and the black-outline rule).
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'DSI_swarm.jpg']), 'Resolution', 300);
 
 %% Preferred directions of direction-selective units (screen directions)
@@ -99,6 +111,7 @@ dirNames = ["up", "left", "down", "right"];                       % panel labels
 fig = figure('Position', [100 100 1100 330]);
 tl = tiledlayout(1, numel(stims), 'TileSpacing', 'compact');
 anAll5 = unique(A.animal);                                        % animal order for the colours
+anShown5 = strings(0, 1);                                         % animals with >= 1 plotted insertion (legend lists only these)
 for k = 1:numel(stims)
     a = A(A.stim == stims(k) & A.pDSI < 0.05, :);                 % selective units
     is4 = cellfun(@(v) numel(v) == 4 && all(abs(sort(v(:))' - card) < 1e-4), a.dirs);   % unit tested with exactly the 4 cardinal directions
@@ -106,6 +119,7 @@ for k = 1:numel(stims)
     di = round(mod(a.prefTested, 2*pi) / (pi/2)) + 1;             % direction index 1-4
     assert(all(abs(card(di)' - a.prefTested) < 1e-4), 'Fig5: prefTested is not a cardinal direction.');   % hard check
     [g, ex, an] = findgroups(a.exp, a.animal);                    % insertions with >= 1 selective unit
+    anShown5 = [anShown5; string(an(:))];                         % remember which animals are drawn in this panel   %#ok<AGROW>
     T = table();                                                  % one row per insertion x direction
     for gi = 1:max(g)
         n = sum(g == gi);                                         % selective units of this insertion
@@ -119,15 +133,16 @@ for k = 1:numel(stims)
     st = plotGroupSwarm(ax, T, level="insertion", anAll=anAll5, ylabel='Fraction of selective units', nBoot=nBoot, shortLabels=true);
     yline(ax, 0.25, 'k--', 'HandleVisibility', 'off');            % equal preference for the four directions
     ylim(ax, [-0.03 1.03]);                                       % dots at 0 and 1 stay inside the axes
-    set(ax, 'XTickLabel', cellstr(dirNames), 'FontSize', 9);      % direction names only (the n under each would be the stimulus total, not per direction)
+    set(ax, 'XTickLabel', cellstr(dirNames), 'FontSize', fs.axes);      % direction names only (the n under each would be the stimulus total, not per direction)
     title(ax, sprintf('%s: %d selective units, %d insertions', stimLab(k), height(a), max(g)), 'FontWeight', 'normal');   % units shown
-    if nOut > 0, subtitle(ax, sprintf('%d units of 8-direction recordings not shown', nOut), 'FontSize', 8); end   % excluded units, own line (no overlap with the dots)
+    if nOut > 0, subtitle(ax, sprintf('%d units of 8-direction recordings not shown', nOut), 'FontSize', fs.annot); end   % excluded units; shared annotation size, own line (no overlap with the dots)
     st.stim = repmat(stims(k), height(st), 1);                    % keep the numbers behind the panel
     writetable(st, fullfile(d.paperFigs, sprintf('Fig5_preferred_direction_%s.csv', stims(k))));
 end
-cmapL = animalColours(anAll5); hL = gobjects(numel(anAll5), 1);   % animal legend
-for j = 1:numel(anAll5), hL(j) = plot(ax, NaN, NaN, 'o', 'MarkerFaceColor', cmapL(j, :), 'MarkerEdgeColor', 'none', 'DisplayName', anAll5(j)); end
-legend(hL, 'Location', 'eastoutside', 'FontSize', 7, 'Box', 'off');
+anLeg5 = anAll5(ismember(anAll5, anShown5));                    % legend: only animals that have a plotted unit (2026-11-30)
+cmapL = animalColours(anLeg5); hL = gobjects(numel(anLeg5), 1);   % animal legend
+for j = 1:numel(anLeg5), hL(j) = plot(ax, NaN, NaN, 'o', 'MarkerFaceColor', cmapL(j, :), 'MarkerEdgeColor', 'none', 'DisplayName', anLeg5(j)); end
+legend(hL, 'Location', 'eastoutside', 'FontSize', fs.legend, 'Box', 'off');   % shared legend size
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'PreferredDirection.jpg']), 'Resolution', 300);
 
 %% Example direction-tuned MB unit: a priori selection and tuning curve

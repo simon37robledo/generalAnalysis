@@ -171,16 +171,21 @@ for k = 1:2
     errorbar(x, 100 * r.fracStripe, 100 * (r.fracStripe - r.ciLo95), 100 * (r.ciHi95 - r.fracStripe), ...
         'k.', 'LineWidth', 1, 'CapSize', 4);                      % 95% hierarchical-bootstrap CI
     for j = 1:2
-        text(x(j), 100 * r.ciHi95(j), sprintf('%d/%d', r.nStripe(j), r.nUnits(j)), 'HorizontalAlignment', 'center', ...
-            'VerticalAlignment', 'bottom', 'FontSize', 6, 'FontName', 'helvetica');   % stripe units / units
+        fprintf('Stripe fraction %s %s: %d/%d units\n', char(r.stim(j)), char(r.unitSet(k)), r.nStripe(j), r.nUnits(j));   % counts go to the console, not onto the panel (2026-11-30 layout fix)
     end
 end
 mbR = sfr(sfr.stim == "MB" & sfr.unitSet == "responsive", :);     % responsive MB row
-set(gca, 'XTick', 1:2, 'XTickLabel', stimShort, 'XLim', [0.4 2.6], 'FontSize', 8, 'FontName', 'helvetica');
-ylim([0, 100 * max(sfr.ciHi95) * 1.25 + eps]);                    % room for the n labels
-ylabel('Units with stripe RF (% of units)');                      % percentage of units in each set
-legend(hBar, {'Responsive', 'Non-responsive (p > 0.5)'}, 'Box', 'off', 'FontSize', 6, 'Location', 'northeast');   % bars only; top right stays clear of the MB labels
-title(sprintf('MB stripes from rec 81: %d of %d', mbR.nStripeRec81, mbR.nStripe), 'FontSize', 7, 'FontWeight', 'normal');
+set(gca, 'XTick', 1:2, 'XTickLabel', stimShort, 'XLim', [0.4 2.6], 'FontSize', figStyle().axes, 'FontName', 'helvetica');   % shared axes size
+ylim([0, 100 * max(sfr.ciHi95) * 1.15 + eps]);                    % small headroom above the tallest CI (legend sits outside the axes)
+ylabel('Units with stripe RF (%)', 'FontSize', figStyle().label); % percentage of units in each set (shorter label, shared size)
+hLeg = legend(hBar, {'Responsive', 'Non-responsive (p > 0.5)'}, 'Box', 'off', 'FontSize', figStyle().legend, 'Location', 'northoutside', 'Orientation', 'vertical');   % legend above the axes, never over bars
+fprintf('MB stripes from rec 81: %d of %d\n', mbR.nStripeRec81, mbR.nStripe);   % was the panel title; console only
+fig.Position(3:4) = [8 8.5];                                      % taller figure: room for the legend above and the icons below (cm)
+set(gca, 'Units', 'centimeters', 'Position', [1.8 2.4 5.9 3.8]);  % fixed axes box: legend above (northoutside), tick text or icons below
+drawnow;                                                          % settle the layout before icons are placed
+if figStyle().stimIcons                                           % stimulus icons instead of the MB / SB tick text (off by default)
+    stimIconTicks(gca, ["MB" "SB"], ticks=1:2);                   % icons under the two bar groups
+end
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'StripeFraction_vs_baseline.jpg']), 'Resolution', 300);   % fig2_ panel
 
 %% Stripe diagonal: original (BL->TR, 20-55 deg) vs mirror (BR->TL, 125-160 deg), descriptive
@@ -250,6 +255,7 @@ grpLab = ["MB resp.", "MB non-resp.", "SB resp.", "SB non-resp."];   % x labels:
 fig = figure('Units', 'centimeters', 'Position', [5 5 12 7.5], 'Color', 'w'); ax = axes(fig); hold(ax, 'on');   % new panel
 swr = table();                                                    % one row per group (CSV)
 gi = 0;                                                           % group index = x position
+rsJ = RandStream('twister', 'Seed', 1);                           % private jitter stream: the global RNG is left untouched
 for s = 1:2
     for k = 1:2
         gi = gi + 1;                                              % next group
@@ -260,11 +266,12 @@ for s = 1:2
         ratio = t.stripeBestScore ./ t.stripeNullThr;             % score relative to the unit's own threshold
         col = animalColours(string(t.animal));                    % fixed animal colours
         st = logical(t.isStripe);                                 % classified stripe units
+        xj = gi + 0.5 * (rand(rsJ, height(t), 1) - 0.5);          % ONE x jitter per unit (width 0.5, private seeded stream), shared by stripe and other units so one column reads as one distribution (as Fig 5 DSI swarm)
         if any(~st)                                               % other units: faint
-            swarmchart(ax, gi * ones(sum(~st), 1), ratio(~st), 10, col(~st, :), 'filled', 'MarkerFaceAlpha', 0.35, 'XJitterWidth', 0.6);
+            scatter(ax, xj(~st), ratio(~st), 10, col(~st, :), 'filled', 'MarkerFaceAlpha', 0.35, 'MarkerEdgeColor', 'none');   % faint, no edge, drawn first
         end
-        if any(st)                                                % stripe units: solid, black edge
-            swarmchart(ax, gi * ones(sum(st), 1), ratio(st), 18, col(st, :), 'filled', 'MarkerEdgeColor', 'k', 'XJitterWidth', 0.6);
+        if any(st)                                                % stripe units: solid, black edge, on top
+            scatter(ax, xj(st), ratio(st), 18, col(st, :), 'filled', 'MarkerEdgeColor', 'k');   % filled with a black edge
         end
         plot(ax, gi + [-0.32 0.32], median(ratio) * [1 1], 'k-', 'LineWidth', 2);   % group median
         thrS = 1; if s == 1, thrS = d.stripeMBRatioThr; end        % score-test threshold of this stimulus
@@ -275,16 +282,74 @@ end
 plot(ax, [0.5 2.5], d.stripeMBRatioThr * [1 1], 'k--');           % MB: empirical threshold (5% of non-responsive units pass)
 plot(ax, [0.5 2.5], [1 1], ':', 'Color', [0.55 0.55 0.55]);       % MB: pixel-shuffle threshold alone (too lenient), for reference
 plot(ax, [2.5 4.5], [1 1], 'k--');                                % SB: pixel-shuffle threshold (calibrated)
-yl = ylim(ax);                                                    % counts above the swarms
-for g = 1:height(swr)
-    text(ax, g, yl(2), sprintf('%d/%d', swr.nStripe(g), swr.nUnits(g)), 'HorizontalAlignment', 'center', ...
-        'VerticalAlignment', 'bottom', 'FontSize', 8);            % stripe units / units
+% Per-column count labels ('28/317') removed (2026-11-30 talk feedback: the counts are in Fig2_stripe_score_ratio.csv and the slide caption).
+set(ax, 'XTick', 1:4, 'XTickLabel', grpLab, 'XLim', [0.4 4.6], 'FontSize', figStyle().axes, 'TickDir', 'out', 'Box', 'off');   % shared axes size
+ylabel(ax, 'Stripe score / threshold', 'FontSize', figStyle().label);   % short label so it fits the 4.8 cm axes (2026-11-30 layout fix); 1 = the unit's 95th-percentile null
+if figStyle().stimIcons                                           % stimulus icons + 'resp.' / 'non-resp.' text instead of the 'MB resp.' tick text (switch off by default)
+    ax.Units = 'centimeters'; ax.Position = [1.7 2.4 9.9 4.8];    % raise the axes bottom: room for the icon and the text line under it
+    drawnow;                                                      % settle the layout before icons are placed from the axes position
+    stimIconTicks(ax, ["MB" "MB" "SB" "SB"], ticks=1:4);          % icons under the four columns (removes the tick text)
+    xlI = xlim(ax);                                               % x limits, to convert the column centres to normalized axes units
+    setTxt = ["resp." "non-resp." "resp." "non-resp."];           % unit set of each column
+    for g = 1:4
+        text(ax, (g - xlI(1)) / diff(xlI), -(0.15 + 0.75 + 0.12) / 4.8, setTxt(g), 'Units', 'normalized', ...
+            'HorizontalAlignment', 'center', 'VerticalAlignment', 'top', 'FontSize', figStyle().axes, 'Clipping', 'off');   % unit-set text under the icon (axes height 4.8 cm)
+    end
 end
-set(ax, 'XTick', 1:4, 'XTickLabel', grpLab, 'XLim', [0.4 4.6], 'FontSize', 9, 'TickDir', 'out', 'Box', 'off');
-ylabel(ax, 'Stripe score / shuffle threshold');                   % 1 = the unit's 95th-percentile null
 disp(swr);
 writetable(swr, fullfile(d.paperFigs, 'Fig2_stripe_score_ratio.csv'));   % numbers behind the panel
 exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'StripeScoreSwarm.jpg']), 'Resolution', 300);   % fig2_ panel
+
+%% Stripe score without a threshold: responsive vs non-responsive units (2026-12-01, POST HOC, supervisor feedback)
+% Mark (30 Nov talk): the same method for MB and SB and no threshold-based numbers. Statistic per stimulus: mean of
+% the score / own-shuffle-threshold ratio (as the swarm above), responsive minus non-responsive units. Unpaired
+% hierarchical bootstrap (bootstrapTwoSampleDifference: animals, then insertions, then the units of each group within
+% the drawn insertion), seeded; two-tailed p. No stripe threshold enters the test or the panel.
+nBootS = 10000;                                                   % bootstrap replicates
+sst = table();                                                    % one row per stimulus (CSV)
+fig = figure('Units', 'centimeters', 'Position', [5 5 12 7.5], 'Color', 'w'); ax = axes(fig); hold(ax, 'on');   % threshold-free panel
+rsJ = RandStream('twister', 'Seed', 1);                           % private jitter stream (same jitter scheme as above)
+for s = 1:2
+    G = cell(1, 2);                                               % responsive, non-responsive units of this stimulus
+    for k = 1:2
+        t = setTbl{k};                                            % this unit set
+        t = t(t.stimulus == stimLong(s) & t.onOff == 1 & t.sizeIdx == 1 & t.lumValue == 255, :);   % same condition as the swarm
+        assert(all(t.stripeNullThr > 0), 'Fig2: %s %s units lack a stripe null threshold.', setName(k), stimShort(s));   % as above
+        G{k} = table(string(t.animal), string(t.experimentNum), repmat(setName(k), height(t), 1), t.stripeBestScore ./ t.stripeNullThr, ...   % insertion = recording number (unique across animals)
+            'VariableNames', {'animal', 'insertion', 'stimulus', 'ratio'});   % one row per unit, group label in 'stimulus'
+        x0 = 2 * (s - 1) + k;                                     % column: MB resp, MB non-resp, SB resp, SB non-resp
+        col = animalColours(G{k}.animal);                         % fixed animal colours
+        scatter(ax, x0 + 0.5 * (rand(rsJ, height(t), 1) - 0.5), G{k}.ratio, 10, col, 'filled', 'MarkerFaceAlpha', 0.5, 'MarkerEdgeColor', 'none');   % every unit alike (no stripe marking)
+        plot(ax, x0 + [-0.32 0.32], median(G{k}.ratio) * [1 1], 'k-', 'LineWidth', 2);   % group median
+    end
+    T2 = [G{1}; G{2}];                                            % both groups
+    rng(1, 'twister');                                            % seeded: the p does not depend on earlier RNG use
+    [pS, bd] = bootstrapTwoSampleDifference(T2, cellstr(setName), nBootS, 'ratio');   % unpaired hierarchical bootstrap
+    ci = prctile(bd, [2.5 97.5]);                                 % 95% interval of the difference
+    dObs = mean(G{1}.ratio) - mean(G{2}.ratio);                   % observed difference of means
+    [pt, op] = formatPValue(pS, 2 / nBootS);                      % p as printed on panels
+    sst = [sst; table(stimShort(s), height(G{1}), height(G{2}), numel(unique(T2.animal)), mean(G{1}.ratio), mean(G{2}.ratio), ...
+        median(G{1}.ratio), median(G{2}.ratio), dObs, ci(1), ci(2), pS, 'VariableNames', {'stim', 'nResp', 'nNonResp', 'nAnimals', ...
+        'meanResp', 'meanNonResp', 'medianResp', 'medianNonResp', 'diff', 'ciLo', 'ciHi', 'p'})];   %#ok<AGROW>
+    yTop = max(T2.ratio);                                         % bracket height
+    plot(ax, 2 * (s - 1) + [1 1 2 2], yTop * [1.03 1.06 1.06 1.03], 'k-');   % comparison bracket
+    text(ax, 2 * (s - 1) + 1.5, yTop * 1.08, sprintf('p %s %s', op, pt), 'HorizontalAlignment', 'center', ...
+        'VerticalAlignment', 'bottom', 'FontSize', figStyle().annot);   % exact p
+end
+set(ax, 'XTick', 1:4, 'XTickLabel', grpLab, 'XLim', [0.4 4.6], 'FontSize', figStyle().axes, 'TickDir', 'out', 'Box', 'off');   % axes
+ylabel(ax, 'Stripe score (re. own shuffle)', 'FontSize', figStyle().label);   % 1 = the unit's own 95th-percentile null (no stripe threshold)
+if figStyle().stimIcons                                           % icons as in the swarm above
+    ax.Units = 'centimeters'; ax.Position = [1.7 2.4 9.9 4.8]; drawnow;   % room under the axes
+    stimIconTicks(ax, ["MB" "MB" "SB" "SB"], ticks=1:4);          % icons under the columns
+    xlI = xlim(ax); setTxt = ["resp." "non-resp." "resp." "non-resp."];   % unit-set text under each icon
+    for g = 1:4
+        text(ax, (g - xlI(1)) / diff(xlI), -(0.15 + 0.75 + 0.12) / 4.8, setTxt(g), 'Units', 'normalized', ...
+            'HorizontalAlignment', 'center', 'VerticalAlignment', 'top', 'FontSize', figStyle().axes, 'Clipping', 'off');
+    end
+end
+disp(sst);                                                        % console
+writetable(sst, fullfile(d.paperFigs, 'Stats summary tables', 'Fig2_stripe_score_resp_vs_nonresp.csv'));   % numbers behind the panel
+exportgraphics(fig, fullfile(d.paperFigs, [paperFigPrefix() 'StripeScoreSwarm_test.jpg']), 'Resolution', 300);   % fig2_ panel (talk)
 
 %% How a stripe is detected (talk): the three steps on the stripe example (maps saved by the call above)
 for k = 1:size(stripeEx, 1)
@@ -340,7 +405,7 @@ colorbarLimsRG = vsRe.PlotReceptiveFields(exNeurons=15, allStimParamsCombined=fa
 % Fig2_examples_lowRhythm_20261129.mat). Location example: rec 90 (PV51) phy 745 (index 9.28, z 10.2, down).
 NP = loadNPclassFromTable(90);                                    % MB location example recording
 vs = linearlyMovingBallAnalysis(NP);                              % its 9x9 MB session
-vs.plotRaster('exNeuronsPhyID', 745, 'overwrite', true, 'MergeNtrials', 2, 'PaperFig', true, OneLuminosity='white', OneDirection='down', bin=20)   % raster, preferred direction
+vs.plotRaster('exNeuronsPhyID', 745, 'overwrite', true, 'MergeNtrials', 2, 'PaperFig', true, OneLuminosity='white', OneDirection='down', bin=20, OffsetInsets=true)   % raster, preferred direction; insets: screen path of each block (2026-12-01)
 colorbarLims = vs.PlotReceptiveFields('exNeurons', 13, 'overwrite', true, 'OneDirection', 'down', 'OneLuminosity', 'white', 'PaperFig', true);   % phy 745: good-unit position 13 (checked 2026-11-29)
 % Stripe example (2026-11-29, user: "a clearer stripe"; supersedes rec 69 phy 570 and rec 74 phy 403): among the
 % MB stripe units with >= the median stimulus-period spikes in their stripe direction (251, white, 500 px/s) and
@@ -350,5 +415,5 @@ colorbarLims = vs.PlotReceptiveFields('exNeurons', 13, 'overwrite', true, 'OneDi
 % (rec 73 phy 576, ratio 1.69) fires ~20 spikes in 180 trials: its "stripe" is a few sparse pixels.
 NP = loadNPclassFromTable(81);                                    % MB stripe example recording
 vs = linearlyMovingBallAnalysis(NP);                              % its 9x9 MB session
-vs.plotRaster('exNeuronsPhyID', 256, 'overwrite', true, 'MergeNtrials', 2, 'PaperFig', true, OneLuminosity='white', OneDirection='up', bin=20)   % raster, the stripe direction
+vs.plotRaster('exNeuronsPhyID', 256, 'overwrite', true, 'MergeNtrials', 2, 'PaperFig', true, OneLuminosity='white', OneDirection='up', bin=20, OffsetInsets=true)   % raster, the stripe direction; insets: screen path of each block (2026-12-01)
 colorbarLims = vs.PlotReceptiveFields('exNeurons', 14, 'overwrite', true, 'OneDirection', 'up', 'OneLuminosity', 'white', 'PaperFig', true);   % phy 256: good-unit position 14 (checked 2026-11-29)
