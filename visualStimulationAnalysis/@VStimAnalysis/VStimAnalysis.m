@@ -87,8 +87,10 @@ classdef (Abstract) VStimAnalysis < handle
             %Prints plots in the relevant folder
             %f - figure handle
             %figName - the name of the figure in the figure folder
+            hook = getappdata(groot, 'reportPanelHook');                 % committee-report drivers: function handle (figName, fig) or [] (2026-12-02)
+            if isa(hook, 'function_handle'), hook(figName, f); return, end   % hand the finished figure to the report driver; nothing is printed to the paper folders
             set(f,'PaperPositionMode','auto');
-            root    = npDataRoot();                                      % W:\Large_scale_mapping_NP (sil3) for every recording, 2026-11-18:
+            root    = npDataRoot();                                    % W:\Large_scale_mapping_NP (sil3) for every recording, 2026-11-18:
                                                                          % the old root came from the recording's own drive, so
                                                                          % recordings on Y: (\\sil1, e.g. SA5) saved figures there
             figRoot = root(1:2);                                         % its drive ('W:')

@@ -23,4 +23,14 @@ s.small  = 9;             % dense text (forest rows, raster group labels)
 s.font   = 'Helvetica';   % font used by the existing formatAxes helper
 s.stimIcons = false;      % stimulus icons (stimIconTicks) instead of MB/SB/... labels; switched on for the redraw
                           %   batch once every plotting function supports it (2026-11-30)
+% Session override (2026-12-02, committee-report drivers): reportStyle() stores a struct of fields to
+% replace here, so report panels can switch on icons without changing the paper default.
+ov = getappdata(groot, 'figStyleOverride');                        % [] unless a report driver set it
+if isstruct(ov)                                                    % an override is active in this session
+    fn = fieldnames(ov);                                           % fields to replace
+    for i = 1:numel(fn)                                            % each overridden field
+        assert(isfield(s, fn{i}), 'figStyle: unknown override field "%s".', fn{i});   % fail loudly on a typo
+        s.(fn{i}) = ov.(fn{i});                                    % replace the default value
+    end
+end
 end

@@ -82,6 +82,12 @@ arguments
     params.offsetSegMs     double        = 0                              % > 0 (trialSel="splitHalf"): after the onset segment (cut at capMs), a segment
                                                                           %   of this length aligned to each recording's stimulus OFFSET (same trials)
     params.gapMs           double        = 100                            % blank gap drawn between the onset and offset segments (ms)
+    params.FigSizeCm       double        = []                             % [] = old size; else [width height] in cm, set before icons are placed (committee report, 2026-12-02)
+    params.XLabelText      string        = ""                             % "" = the standard x label; else this text (committee report)
+    params.XMaxMs          double        = []                             % [] = draw the whole window; else the x axis ends at this time (ms) (committee report, 2026-12-02)
+    params.joinTrace       logical       = false                          % true (stimTypes = {"SDGm","SDGs"}, one panel): the static-grating trace (0 to capMs.SDGs from
+                                                                          %   trial onset) and the drifting trace (0 to capMs.SDGm from motion onset, drawn from capMs.SDGs on)
+                                                                          %   form ONE trace over the trial; dashed line at motion onset, bars mark the two compared windows
 end
 assert(params.offsetSegMs == 0 || (params.trialSel == "splitHalf" && params.alignTo == "onset" && ...
     mod(params.offsetSegMs, params.binWidth) == 0 && mod(params.gapMs, params.binWidth) == 0), ...
@@ -1338,6 +1344,12 @@ for s = 1:nStim
         winEnd(s) = min(winEnd(s), onEnd(s));                              % onset only, cut at the cap
     end
 end
+if params.joinTrace                                                        % one trace over the trial: static window, then the drifting window
+    assert(~params.splitPanels && nStim == 2 && all(ismember(["SDGm" "SDGs"], string(params.stimTypes))) && ...
+        isfield(params.capMs, 'SDGs') && isfield(params.capMs, 'SDGm') && params.offsetSegMs == 0, ...
+        'joinTrace needs stimTypes {SDGm, SDGs}, capMs for both, one panel, and no offset segment.');   % fail loudly on a wrong call
+    winEnd(:) = params.capMs.SDGs + params.capMs.SDGm;                     % the drifting window starts where the static one ends
+end
 if params.splitPanels && nStim > 1
     % One axes per stimulus, widths proportional to the time shown, same y-axis
     span = max(1, round((winEnd + lockedPreBase) / 100));                  % tile columns per stimulus (100 ms each)
@@ -1353,6 +1365,7 @@ else
     hold(ax, 'on');                                                        % allow multiple plot calls without clearing
     axS = repmat(ax, 1, nStim);                                            % every stimulus on the same axes
 end
+if ~isempty(params.FigSizeCm), set(fig, 'Units', 'centimeters', 'Position', [5 5 params.FigSizeCm]); end   % report: final size before labels and icons are placed
 
 legendHandles = [];                                                        % accumulate plot handles for the legend
 legendLabels  = {};                                                        % accumulate matching label strings
@@ -1431,11 +1444,19 @@ for s = 1:nStim
                 end
             end
 
+            % ---- joinTrace: drifting trace continues the static one --------
+            xShift = 0;                                                   % x offset of this trace (ms); 0 = as before
+            if params.joinTrace && stimKey == "SDGm"
+                xShift = params.capMs.SDGs;                               % motion onset sits where the static window ends
+                notYet = (lockedEdges(1:end-1) - lockedPreBase) < 0;      % bins before motion onset belong to the static trace
+                meanPSTH(notYet) = NaN; semPSTH(notYet) = NaN;            % not drawn (their baseline would overlap the static trace)
+            end
+
             % ---- SEM shading -------------------------------------------
             if params.shadeSTD && nValid > 1
                 upper = meanPSTH + semPSTH;                               % upper bound of the shaded region
                 lower = meanPSTH - semPSTH;                               % lower bound
-                xE = lockedEdges - lockedPreBase;                         % bin edges (ms): steps change only at edges
+                xE = lockedEdges - lockedPreBase + xShift;                % bin edges (ms): steps change only at edges
                 [xs, us] = stairs(xE, [upper(:)' upper(end)]);            % step outline of the upper bound
                 [~,  ls] = stairs(xE, [lower(:)' lower(end)]);            % step outline of the lower bound
                 keep  = ~isnan(us) & ~isnan(ls);                          % skip capped / gap (NaN) bins: a polygon cannot contain NaN
@@ -1452,7 +1473,7 @@ for s = 1:nStim
             % ---- Mean PSTH line ----------------------------------------
             assert(numel(meanPSTH) == numel(lockedEdges) - 1, ...
                 'plotPSTH_MultiExp: %d PSTH bins for %d edges.', numel(meanPSTH), numel(lockedEdges));  % one value per bin
-            h = stairs(axS(s), lockedEdges - lockedPreBase, [meanPSTH(:)' meanPSTH(end)], ...
+            h = stairs(axS(s), lockedEdges - lockedPreBase + xShift, [meanPSTH(:)' meanPSTH(end)], ...
                 'Color', lineColor, 'LineWidth', 1.5);                    % step plot: each bin flat between its edges, so
                                                                           % no line segment carries post-onset spikes left of 0
 
@@ -1483,6 +1504,16 @@ for k = 1:numel(axU)
     % Reference line at t = 0 (onset, offset or crossing). No line at postStim: it is
     % only the end of the plotted window, not a stimulus offset.
     xline(axK, 0, 'k--', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+    yLimsK = yLims;                                                        % y limits of this panel
+    if params.joinTrace                                                    % one trace: motion onset line, window bars, trial-time ticks
+        xline(axK, params.capMs.SDGs, 'k--', 'LineWidth', 0.5, 'HandleVisibility', 'off');   % thin dashed line at motion onset
+        yLimsK(2) = yLims(2) + 0.12 * diff(yLims);                         % head room above the trace for the two window bars
+        yBar = yLims(2) + 0.06 * diff(yLims);                              % height of the bars
+        iS = find(string(params.stimTypes) == "SDGs"); iM = find(string(params.stimTypes) == "SDGm");   % stimulus order -> colours
+        plot(axK, [0 params.capMs.SDGs], [yBar yBar], '-', 'Color', baseColors(iS, :), 'LineWidth', 2, 'HandleVisibility', 'off');   % static window compared
+        plot(axK, params.capMs.SDGs + [0 params.capMs.SDGm], [yBar yBar], '-', 'Color', baseColors(iM, :), 'LineWidth', 2, 'HandleVisibility', 'off');   % drifting window compared
+        xticks(axK, 0 : 1000 : max(winEnd(sK)));                          % ticks every second of trial time (labels are the tick values)
+    end
     if params.offsetSegMs > 0
         % Onset | offset layout: one offset line (each recording aligned to its own offset)
         offX = max(onEnd(sK)) + params.gapMs;                              % where the offset segment starts on this axis
@@ -1512,12 +1543,18 @@ for k = 1:numel(axU)
             xText = 'Time re. stim onset [ms] (MG: motion onset)';         % drifting gratings are aligned to motion onset (2026-11-13)
         end
     end
+    if strlength(params.XLabelText) > 0, xText = char(params.XLabelText); end   % committee report: caller-chosen x label
+    if strlength(params.XLabelText) > 0 && params.splitPanels && nStim > 1   % report: one shared label centred under all panels (the narrow panel clipped its own)
+        if k == 1, xlabel(tl, xText, 'FontName', 'Helvetica', 'FontSize', figStyle().label); end
+    else
     xlabel(axK, xText, 'FontName', 'Helvetica', 'FontSize', figStyle().label);   % shared label size
+    end
     if k == 1
         ylabel(axK, yLabel, 'FontName', 'Helvetica', 'FontSize', figStyle().label);       % y label on the first panel only
     end
     xlim(axK, [lockedEdges(1) - lockedPreBase, max(winEnd(sK))]);         % this panel's window (bin edges)
-    ylim(axK, yLims);                                                      % same y limits in every panel
+    if ~isempty(params.XMaxMs), xlim(axK, [lockedEdges(1) - lockedPreBase, params.XMaxMs]); end   % committee report: cut the x axis at XMaxMs
+    ylim(axK, yLimsK);                                                     % same y limits in every panel (joinTrace: with head room for the window bars)
     inK = legendAxes == axK;                                               % legend entries of this panel
     isSplitK = params.splitBy ~= "" & ~cellfun(@(c) isequal(c, "all"), catLabelsAll(sK));   % stimuli of this panel split by category (keep text legend)
     iconPanel(k) = figStyle().stimIcons && ~params.byDepth && ~any(isSplitK) && ...
@@ -1550,8 +1587,9 @@ if any(iconPanel)
         xlK = xlim(axK);  ylK = ylim(axK);                                 % limits the icons are placed from
         nI = numel(sK);  pitch = 1.1;                                      % icons in this panel; centre spacing (cm)
         for j = 1:nI
+            slotJ = j;  if params.joinTrace, slotJ = nI - j + 1; end      % joined trace: static grating (listed second) sits left of the drifting one, the order of the trial
             hI = stimIcon(axK, mean(xlK), ylK(2), string(params.stimTypes(sK(j))), ...
-                dxCm=(j - (nI + 1)/2) * pitch, dyCm=0.2 + 0.375);          % icon row centred above the panel
+                dxCm=(slotJ - (nI + 1)/2) * pitch, dyCm=0.2 + 0.375);      % icon row centred above the panel
             hI.Children(1).Color = baseColors(sK(j), :);                   % frame (last drawn line) takes the trace colour = legend key
             hI.Children(1).LineWidth = 2.5;                                % thick enough to read as a colour key
         end

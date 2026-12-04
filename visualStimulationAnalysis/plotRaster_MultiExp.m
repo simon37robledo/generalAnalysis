@@ -109,6 +109,11 @@ arguments
     params.offsetSegMs     double        = 0                             % > 0 (trialSel="splitHalf"): after the onset window, a gap and a segment of this
                                                                          %   length aligned to each recording's stimulus OFFSET (same held-out trials)
     params.gapMs           double        = 100                           % blank gap between the onset and offset segments (ms)
+    params.FigSizeCm       double        = []                            % [] = 5 cm per panel + 2, 10 cm high (old); else [width height] in cm (committee report, 2026-12-02)
+    params.XLabelText      string        = ""                            % "" = the standard shared x label; else this text (committee report)
+    params.GroupLabelFit   logical       = false                         % true (with GroupIcons) = a group shorter than its icon + label gets the label in figStyle().small, or no icon if still too short; false = old look
+    params.GroupIcons      logical       = false                        % true = union group labels "SB (n=72)" become the stimulus icon above "(n=72)" (committee report); false = text labels
+    params.CompactXTicks   logical       = false                         % true = horizontal x tick labels and only 0 / 0.5 s on tiles shorter than 1.5 s (committee report)
 end
 assert(params.offsetSegMs == 0 || (params.trialSel == "splitHalf" && params.alignTo == "onset" && ...
     ~params.useCompleteWindow && mod(params.offsetSegMs, params.binWidth) == 0 && mod(params.gapMs, params.binWidth) == 0), ...
@@ -1916,10 +1921,11 @@ end
 totalCols = sum(colSpan);                                                % grid column count
 
 % FIX B: single figure sizing, width scales with panel count
-set(fig, 'Units', 'centimeters', 'Position', [5 5 5*nStim + 2, 10]);
+if isempty(params.FigSizeCm), set(fig, 'Units', 'centimeters', 'Position', [5 5 5*nStim + 2, 10]); else, set(fig, 'Units', 'centimeters', 'Position', [5 5 params.FigSizeCm]); end   % report: final size before the layout and icons are built
 
 tl    = tiledlayout(fig, 1, totalCols, 'TileSpacing', 'compact', 'Padding', 'compact'); % fine column grid
 axAll = gobjects(1, nStim);                                              % pre-allocate axes handles
+groupIconInfo = cell(1, nStim);                                       % per tile: group icons to draw after the layout is final (GroupIcons)
 
 % --- FP/FN marker styling and running totals (used inside the tile loop, and for the legend built after it) ---
 if params.MarkFPnFN
@@ -2106,6 +2112,10 @@ for s = 1:nStim
                 end
             end
             ytLabels{gi} = sprintf('%s (n=%d)', levelVal, nInGroup);     % label with count
+            if params.GroupIcons && matches(string(levelVal), ["MB" "SB" "MG" "SG" "MBR" "FFF"], 'IgnoreCase', true)   % group named by a stimulus that has an icon ("both" stays a word)
+                ytLabels{gi} = sprintf('(n=%d)', nInGroup);              % the icon replaces the name, the count stays
+                groupIconInfo{s}(end+1) = struct('stim', upper(string(levelVal)), 'centre', ytPositions(gi), 'label', string(ytLabels{gi}), 'rows', nInGroup);   % (rows = group height in rows, for GroupLabelFit) icon drawn later, once the layout is final
+            end
 
             if gi < nGroups
                 yline(ax, edgeRow + 0.5, 'k-', 'LineWidth', 1.5);       % group boundary line
@@ -2146,6 +2156,11 @@ for s = 1:nStim
     ticksSec = stepSec * (ceil(tAxisSec(1)/stepSec - 1e-9) : floor(tAxisSec(end)/stepSec + 1e-9));   % multiples of the step, 0 included
     xticks(ax, ticksSec);                                                % apply x tick positions
     xticklabels(ax, arrayfun(@(v) sprintf('%g', round(v, 2) + 0), ticksSec, 'UniformOutput', false)); % round-number labels (+0 turns -0 into 0)
+    if params.CompactXTicks                                              % committee report: few, horizontal ticks on narrow tiles
+        if spanSec <= 1.5, ticksSec = ticksSec(abs(ticksSec - 0) < 1e-9 | abs(ticksSec - 0.5) < 1e-9); end   % narrow tile: 0 and 0.5 s only
+        xticks(ax, ticksSec); xticklabels(ax, arrayfun(@(v) sprintf('%g', round(v, 2) + 0), ticksSec, 'UniformOutput', false));   % apply the reduced ticks
+        xtickangle(ax, 0);                                               % no rotation
+    end
     if ~isnan(offStartAll(s))
         % Onset | offset layout: the right segment is aligned to each recording's offset
         offX = offStartAll(s) / 1000;                                    % start of the offset segment on this axis (s)
@@ -2197,6 +2212,7 @@ if all(isnan(offStartAll))
 else
     xText = 'Time relative to stimulus onset | offset (s)';              % onset segment, then offset segment
 end
+if strlength(params.XLabelText) > 0, xText = char(params.XLabelText); end   % committee report: caller-chosen x label
 xlabel(tl, xText, 'FontName', 'helvetica', 'FontSize', figStyle().label);   % shared label size
 
 % ------------------------------------------------------------------
@@ -2257,6 +2273,45 @@ if figStyle().stimIcons
         dyS = 0.375 + 0.2;                                               % icon centre above the tile top (cm), over the blank title lines
         if gridAlignedAll(s), dyS = 0.375 + 0.75; end                    % grid-aligned tiles carry a caption line directly above the axes
         stimIcon(axAll(s), mean(xlS), ylS(2), string(params.stimTypes(s)), dyCm=dyS);   % icon centred above the tile
+    end
+end
+
+% --- Group icons (GroupIcons): stimulus icon above the rotated "(n=..)" label of each union group, the pair centred on the group ---
+if params.GroupIcons
+    drawnow;                                                             % settle the tiled layout before sizes are read
+    icCm = 0.5; gapCm = 0.08;                                            % icon size and gap between the label and the icon (cm)
+    for s = 1:nStim
+        if isempty(groupIconInfo{s}), continue; end                      % tile without icon groups
+        axS = axAll(s); axS.Units = 'centimeters'; hCm = axS.InnerPosition(4); axS.Units = 'normalized';   % tile height (cm)
+        ylS = ylim(axS); xlS = xlim(axS); rowsPerCm = diff(ylS) / hCm;   % data rows per cm
+        gi0 = groupIconInfo{s}; ytPos = axS.YTick;                       % groups to decorate, all current y ticks (one per group)
+        for k = 1:numel(gi0)
+            tmp = text(axS, 0, 0, char(gi0(k).label), 'Units', 'data', 'Rotation', 0, 'FontName', 'helvetica', 'FontSize', figStyle().axes, 'Visible', 'off');   % temporary text to measure the label length
+            tmp.Units = 'points'; lenCm = tmp.Extent(3) / 72 * 2.54; delete(tmp);   % label length (cm)
+            shift = (gapCm + icCm) / 2 * rowsPerCm;                      % move the label down so label + icon are centred on the group
+            iTick = find(abs(ytPos - gi0(k).centre) < 1e-9, 1);          % this group's y tick
+            assert(~isempty(iTick), 'plotRaster_MultiExp: group tick for the icon label not found.');   % fail loudly
+            useIcon = true; fsG = figStyle().axes;                       % default: icon + label in the axes font (old look)
+            if params.GroupLabelFit && lenCm + gapCm + icCm > gi0(k).rows / rowsPerCm   % group shorter than icon + label
+                fsG = figStyle().small;                                  % smaller label font
+                tmp = text(axS, 0, 0, char(gi0(k).label), 'Units', 'data', 'Rotation', 0, 'FontName', 'helvetica', 'FontSize', fsG, 'Visible', 'off');   % re-measure the label at the small size
+                tmp.Units = 'points'; lenCm = tmp.Extent(3) / 72 * 2.54; delete(tmp);   % label length (cm) at the small font
+                useIcon = lenCm + gapCm + icCm <= gi0(k).rows / rowsPerCm;   % still too long: drop the icon and keep the (n=..) text
+            end
+            if ~useIcon, shift = 0; end                                  % no icon: label stays centred on the group
+            ytPos(iTick) = gi0(k).centre - shift;                        % new label centre
+            if fsG ~= figStyle().axes                                    % small-font label: drawn as text (a tick label has one font for all groups)
+                axS.YTickLabel{iTick} = '';                              % blank the tick label of this group
+                axW = axS; axW.Units = 'centimeters'; wCm = axW.InnerPosition(3); axW.Units = 'normalized';   % axes width (cm)
+                text(axS, xlS(1) - 0.3 / wCm * diff(xlS), ytPos(iTick), char(gi0(k).label), 'Rotation', 90, 'HorizontalAlignment', 'center', ...
+                    'VerticalAlignment', 'middle', 'FontName', 'helvetica', 'FontSize', fsG, 'Clipping', 'off');   % small label in the icon column
+            end
+            if useIcon
+                yIcon = ytPos(iTick) + (lenCm / 2 + gapCm + icCm / 2) * rowsPerCm;   % icon centre: above the label
+                stimIcon(axS, xlS(1), yIcon, gi0(k).stim, sizeCm=icCm, dxCm=-0.3);   % icon in the tick-label column
+            end
+        end
+        axS.YTick = ytPos;                                               % labels at their new positions (same order, still ascending)
     end
 end
 

@@ -91,6 +91,7 @@ arguments
     params.plotFig          logical = true                  % draw the per-insertion fraction swarm
     params.PaperFig         logical = false                 % export the figure via printFig
     params.overwrite        logical = false                 % force rerun of the per-experiment loop (ignore pooled cache)
+    params.ShowFooter       logical = true                  % false: no 'Recorded=... Testable=...' footer under the swarm (committee report, 2026-12-02)
 end
 
 % =========================================================================
@@ -691,10 +692,12 @@ if params.plotFig
         nBoot = params.nBoot);
 
     summary.stats = stUnion;                                 % also returned for interactive use
+    summary.fig = fig;                                       % figure handle, for the committee-report drivers (2026-12-02)
 
     figure(fig);                                             % bring to front
     set(fig, 'Units', 'centimeters', 'Position', [20 20 8 7]);   % publication size (1 cm taller: room for the footer)
     set(gca, 'Clipping', 'off');                             % keep CI bars visible at the axes edge
+    if params.ShowFooter                                     % default: footer with the pooled counts
     axU = gca; axU.Units = 'normalized';                     % axes position as fractions of the figure
     axU.Position = axU.Position + [0, 0.10, 0, -0.10];       % raise the bottom edge so the x labels clear the footer
 
@@ -705,6 +708,7 @@ if params.plotFig
         'EdgeColor', 'none', 'FontSize', 5, 'FontWeight', 'bold', ...
         'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', ...
         'FitBoxToText', false);
+    end                                                      % end of the footer block
 
     if params.PaperFig
         % printFig is a method of the analysis object, so build one for the

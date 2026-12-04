@@ -19,6 +19,8 @@ arguments (Input)
     params.plotPatch logical = true
     params.PaperFig logical = false
     params.stim2show = 300
+    params.ReportLayout logical = false   % committee report (2026-12-02): figStyle fonts instead of 10 pt, final figure size from FigSizeCm
+    params.FigSizeCm (1,2) double = [6 6]   % figure size (cm)
     params.statType string = "StatisticsPerNeuron"
     
 end
@@ -105,6 +107,8 @@ win= preBase+params.stim2show; %stimDur+preBase*2;
 
 
 
+fLab = 10; fAnn = 10;                                               % label / annotation font sizes (historical 10 pt)
+if params.ReportLayout, fLab = figStyle().label; fAnn = figStyle().annot; end   % report: shared figStyle sizes (2026-12-02)
 ur =1;
 for u = eNeuron
 
@@ -113,6 +117,7 @@ for u = eNeuron
     trialsPerCath = length(directimesSorted)/(length(unique(seqMatrix)));
     
     figure('Units', 'centimeters', 'Position', [10 10 6 4])
+    if params.ReportLayout, set(gcf, 'Position', [10 10 params.FigSizeCm]); end   % report: final size before the layout is built
 
     t = tiledlayout(sqrt(max(seqMatrix)), sqrt(max(seqMatrix)),'TileSpacing','tight');
 
@@ -292,8 +297,13 @@ for u = eNeuron
         'EdgeColor','none', ...
         'HorizontalAlignment','center', ...
         'VerticalAlignment','top', ...
-        'FontSize', 10, 'FontName','helvetica', ...
+        'FontSize', fAnn, 'FontName','helvetica', ...   % report: shared annotation size
         'Interpreter','none','FitBoxToText','on')
+    if params.ReportLayout                                          % report: right-align the label to the tile edge so it is not clipped at the figure border
+        hTxt = findall(gcf, 'Type', 'textbox'); hTxt = hTxt(1);     % the label just drawn (newest annotation)
+        hTxt.FitBoxToText = 'off'; hTxt.HorizontalAlignment = 'right';   % fixed box, right-aligned text
+        hTxt.Position = [axPos(1) + axPos(3) - 0.25, yFig - textOffset, 0.25, 0.05];   % ends at the right edge of the last tile
+    end
 
 
     hold(ax, 'off')
@@ -301,11 +311,11 @@ for u = eNeuron
     if ~params.PaperFig                                           % paper/talk panels: no title (it was clipped at the panel edge; the caption names the unit, 2026-12-01)
         title(t,sprintf('Rect-GRid-raster-U%d-PhyU-%dpval-%s',u,phy_IDg(u),num2str(pvals(2,ur),'%.4f')))   % diagnostic title: unit, phy ID, p
     end
-    ylabel(t,sprintf('%d Trials/Location',nTrials*mergeTrials),'FontSize',10,'FontName','helvetica')
-    xlabel(t,'Time','FontSize',10,'FontName','helvetica')
+    ylabel(t,sprintf('%d Trials/Location',nTrials*mergeTrials),'FontSize',fLab,'FontName','helvetica')   % report: shared label size
+    xlabel(t,'Time','FontSize',fLab,'FontName','helvetica')   % report: shared label size
     
     set(fig, 'Units', 'centimeters');
-    set(fig, 'Position', [20 20 6 6]);
+    set(fig, 'Position', [20 20 params.FigSizeCm]);                % default [6 6]; the report passes its final size
     
     
    % fig.Position =  [1120         651         466         307];%[147    58   994   658];

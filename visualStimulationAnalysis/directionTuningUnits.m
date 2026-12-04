@@ -31,6 +31,7 @@ function T = directionTuningUnits(vsObj, stim, params)
 %   Columns: phyID, unitIdx, pResp, responsive, present, R (cell: 1 x nDir, spikes/s),
 %   nPerDir (cell), DSI, OSI, prefDir (rad), pDSI, pOSI, cell (MB), speed (MB), dirs (cell),
 %   nullDSImean, DSIcorr, nullOSImean, OSIcorr (index minus its shuffled-label mean: 0 = chance),
+%   nullDSI95, DSIvsThr, nullOSI95, OSIvsThr (shuffled-label 95th percentile and index minus it: > 0 ~ p < 0.05),
 %   prefTested (rad: the tested direction with the largest mean response; prefDir is the
 %   vector-sum angle and can fall between tested directions).
 
@@ -135,6 +136,8 @@ R = nan(nU, nD); nPerDir = zeros(nU, nD);                          % tuning curv
 DSI = nan(nU, 1); OSI = nan(nU, 1); prefDir = nan(nU, 1); pDSI = nan(nU, 1); pOSI = nan(nU, 1);
 nullDSImean = nan(nU, 1);                                          % mean DSI under shuffled direction labels
 nullOSImean = nan(nU, 1);                                          % mean OSI under shuffled direction labels (same permutations)
+nullDSI95 = nan(nU, 1);                                            % 95th percentile of the shuffled-label DSI (the permutation threshold)
+nullOSI95 = nan(nU, 1);                                            % 95th percentile of the shuffled-label OSI
 prefTested  = nan(nU, 1);                                          % tested direction with the largest mean response (rad)
 for u = 1:nU
     x = Xu{u}; l = Lu{u};                                          % this unit's trials and labels
@@ -152,6 +155,8 @@ for u = 1:nU
     nullDSImean(u) = mean(nullD);                                  % chance-level DSI for this unit's trial counts
     pOSI(u) = (sum(nullO >= OSI(u)) + 1) / (params.nPerm + 1);     % permutation p (OSI)
     nullOSImean(u) = mean(nullO);                                  % chance-level OSI (no extra random draws: DSI results unchanged)
+    nullDSI95(u) = prctile(nullD, 95);                             % DSI above this ~ pDSI < 0.05 (no new random draws)
+    nullOSI95(u) = prctile(nullO, 95);                             % same for OSI
     [~, iMax] = max(R(u, :));                                      % strongest tested direction (first one if tied)
     prefTested(u) = allDirs(iMax);                                 % its angle (MB phi), one of the tested directions
 end
@@ -166,7 +171,11 @@ T.nullDSImean = nullDSImean;                                       % DSI expecte
 T.DSIcorr = DSI - nullDSImean;                                     % bias-corrected DSI: 0 = chance
 T.nullOSImean = nullOSImean;                                       % OSI expected by chance (small-sample bias)
 T.OSIcorr = OSI - nullOSImean;                                     % bias-corrected OSI: 0 = chance
-T.prefTested = prefTested;                                         % preferred TESTED direction (argmax of R; NaN without trials)
+T.nullDSI95 = nullDSI95;                                           % DSI threshold of this unit's own shuffled-label null
+T.DSIvsThr = DSI - nullDSI95;                                      % > 0: above the unit's own 95th percentile (the selectivity criterion)
+T.nullOSI95 = nullOSI95;                                           % OSI threshold of this unit's own null
+T.OSIvsThr = OSI - nullOSI95;                                      % > 0: above the unit's own 95th percentile
+T.prefTested = prefTested;                                        % preferred TESTED direction (argmax of R; NaN without trials)
 end
 
 % =========================================================================

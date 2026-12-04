@@ -188,6 +188,19 @@ if exist([saveDir nameOfFile], 'file') == 2 && ~params.overwrite
         assert(abs(cacheThr - params.stripeMBRatioThr) < 1e-12, 'SpatialTuningIndex:stripeCalibration', ...
             'Cache %s has MB stripe threshold %.4f, this call asks for %.4f: rerun with overwrite=true.', ...
             nameOfFile, cacheThr, params.stripeMBRatioThr);       % never mix stripe definitions silently
+        paperTopPercent = 5;                                      % paper default of the top-percent threshold (Figure 2 caches)
+        if ~isfield(S, 'params') || ~isfield(S.params, 'topPercent')   % cache written before the parameters were stored
+            warning('SpatialTuningIndex:cacheNoParams', 'Cache %s stores no topPercent; accepted only for the paper default (%d%%).', nameOfFile, paperTopPercent);   % explicit
+            assert(params.topPercent == paperTopPercent, 'SpatialTuningIndex:cacheParamMismatch', ...
+                'Cache %s has no stored topPercent and this call asks for %g (paper default %d): rerun with overwrite=true.', nameOfFile, params.topPercent, paperTopPercent);   % unknown cache vs non-default request
+        else
+            for pn = ["topPercent", "indexType", "onOff", "sizeIdx", "lumValue", "subtractShuffle", "statType"]   % parameters that change the stored indices (the file name does not encode them)
+                if ~isfield(S.params, pn), continue; end          % older cache without this field: nothing to compare
+                assert(isequal(S.params.(pn), params.(pn)), 'SpatialTuningIndex:cacheParamMismatch', ...
+                    'Cache %s was computed with %s = %s, this call asks for %s: rerun with overwrite=true.', ...
+                    nameOfFile, pn, string(S.params.(pn)), string(params.(pn)));   % never load another threshold / index silently
+            end
+        end
         fprintf('Loading saved SpatialTuningIndex from:\n  %s\n', [saveDir nameOfFile]);
         tbl       = S.tbl;
         goto_plot = true;

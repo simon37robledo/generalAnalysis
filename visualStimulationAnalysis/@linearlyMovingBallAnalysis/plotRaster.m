@@ -25,6 +25,10 @@ arguments (Input)
     params.statType string = "maxPermuteTest"
     params.sortingOrder string = ["direction","luminosity","offset","size","speed"]
     params.OffsetInsets logical = false   % draw a small screen with the block's trajectory right of each offset block
+    params.ReportLayout logical = false   % committee report (2026-12-02): no raw-trace panel and no title above the raster, larger raster + PSTH, figStyle fonts
+    params.FigSizeCm (1,2) double = [9 12]   % figure size (cm); the insets are laid out from it, so the report sets the final size here
+    params.YLabelX (1,1) double = -0.085   % ReportLayout: normalized x position of the PSTH y label (more negative = further left of the tick labels)
+    params.ShowRawTrace logical = false   % ReportLayout only (2026-12-03, user): keep the raw-trace panel above the raster (paper layout), without its title
 
     
 end
@@ -342,7 +346,9 @@ for u = eNeuron
     end
 
 
-    subplot(18,1,[6 16]);
+    if params.ReportLayout, set(fig, 'Units', 'centimeters', 'Position', [20 20 params.FigSizeCm]); end   % report: final size before anything is laid out
+    compactReport = params.ReportLayout && ~params.ShowRawTrace;    % report layout without the raw trace: raster and PSTH take its rows
+    if compactReport, subplot(18,1,[1 13]); else, subplot(18,1,[6 16]); end   % raster rows (paper layout when the raw trace is kept)
     imagesc(squeeze(Mr2).*(1000/params.bin));colormap(flipud(gray(64)));
     set(gca,'Clipping','off')
     %Plot stim start:
@@ -660,7 +666,7 @@ for u = eNeuron
     %%%%%% Plot PSTH
     %%%%%% %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-    subplot(18,1,[17 18])
+    if compactReport, subplot(18,1,[15 18]); else, subplot(18,1,[17 18]); end   % PSTH rows (taller only in the compact report layout)
 
     MRhist = BuildBurstMatrix(goodU(:,u),round(p.t),round((directimesSorted-preBase)),round((stimDur+preBase*2)));
 
@@ -718,6 +724,12 @@ for u = eNeuron
 
     ylabel('[spk/s]','FontSize',10,'FontName','helvetica');
     xlabel('Time [s]','FontSize',10,'FontName','helvetica');
+    if params.ReportLayout                                          % report: the shared figStyle sizes instead of 8 / 10 pt
+        ax.XAxis.FontSize = figStyle().axes; ax.YAxis.FontSize = figStyle().axes;   % tick labels
+        ax.XLabel.FontSize = figStyle().label; ax.YLabel.FontSize = figStyle().label;   % axis labels
+        xtickangle(ax, 0);                                          % horizontal tick labels
+ax.YLabel.Units = 'normalized'; ax.YLabel.Position(1) = params.YLabelX;   % move the y label left of the tick label (default -0.085; the driver can move it further so it does not touch the "10")
+    end
 
     ylims = ylim;
     yticks([round(ylims(2)/10)*5 ceil(ylims(2)/10)*10])
@@ -729,6 +741,7 @@ for u = eNeuron
     %Mark selected trial (RasterTrials was already picked above by the real-spike search)
     RasterTrials = trials(best_row);
 
+    if ~compactReport                                               % raw-trace panel: paper layout, or report layout with ShowRawTrace (2026-12-03)
     chan = unitRawChannel(obj.spikeSortingFolder, phy_IDg(u));   % recording channel of this unit (not ic(1,:): Kilosort index)
 
     subplot(18,1,[1 3])
@@ -774,8 +787,15 @@ for u = eNeuron
     ax.XRuler.TickDirection = 'out';   % ticks only outward (bottom)
     ax.XAxisLocation = 'bottom';
     ylabel('[\muV]','FontSize',10,'FontName','helvetica')
+    if params.ReportLayout                                          % report: figStyle fonts and no title (user: no text above rasters)
+        ax.XAxis.FontSize = figStyle().axes; ax.YAxis.FontSize = figStyle().axes;   % tick labels
+        ax.XLabel.FontSize = figStyle().label; ax.YLabel.FontSize = figStyle().label;   % axis labels
+        ax.Units = 'normalized'; ax.Position = ax.Position + [0.05 0 -0.05 0];   % shift the trace axes right so its [uV] label is not cut at the figure edge (figure size unchanged)
+    else                                                            % paper: unit / channel / p title, as before
     title({sprintf('U.%d-Chan-%d-U.phy-%d-p=%.4f',u,channels(ur),phy_IDg(u),pvals(2,ur)),...
         sprintf('Ball-sizes-deg-%s',sizesString)});
+    end                                                             % end of the title choice
+    end                                                             % end of the raw-trace panel (skipped only in the compact report layout)
 
     %%%%%%%%%%% Plot raster of selected trials
     %%%%%%%%%%% %%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -827,7 +847,7 @@ for u = eNeuron
     %fig.Position = [1     1   366   379];
 
     set(fig, 'Units', 'centimeters');
-    set(fig, 'Position', [20 20 9 12]);
+    set(fig, 'Position', [20 20 params.FigSizeCm]);                 % default [9 12]; the report passes its final size
     if params.OffsetInsets                                          % one small screen per trajectory block (2026-11-30, talk feedback):
         for a = findobj(fig, 'Type', 'axes')'                       % make room right of the raster for insets + arrow
             a.Position(3) = a.Position(3) * 0.86;                   % all panels narrower by the same factor (stay aligned)

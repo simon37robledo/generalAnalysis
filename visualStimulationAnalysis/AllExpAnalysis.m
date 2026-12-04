@@ -1446,7 +1446,7 @@ end
 % that every figure folder is self-contained: figures + the exact analysis
 % configuration that produced them.
 
-if params.PaperFig
+if params.PaperFig && ~isa(getappdata(groot, 'reportPanelHook'), 'function_handle')   % committee-report redraw (hook set): never rewrite the paper analysis struct
     % Retrieve the figure save directory from the analysis object
     % NOTE: adjust this path if vs.printFig uses a different convention
     figSaveDir = fullfile(npDataRoot(), 'Paper_figs');           % same folder printFig writes to (sil3, 2026-11-18)

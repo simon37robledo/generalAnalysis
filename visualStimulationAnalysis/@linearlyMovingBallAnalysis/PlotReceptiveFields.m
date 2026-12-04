@@ -31,6 +31,8 @@ arguments (Input)
     params.colorbarLims                = []              % Optional manual colorbar limits [cMin cMax]
     params.tickNum                     = 3               % Number of ticks per axis
     params.smooth              logical = false           % true: old Gaussian-smoothed pixel map; false: unsmoothed 9x9 stimulus-grid map (paper, 2026-11-17)
+    params.ReportLayout        logical = false           % true: no per-tile title, figStyle font sizes (committee report, 2026-12-02)
+    params.FigSizeCm                   = []              % [] = 4 x 4 cm (one-row grids); else [width height] in cm (committee report)
 end
 
 % ── Debug helper: print parameter struct and exit ────────────────────────────
@@ -341,6 +343,8 @@ for u = eNeuron
                                "TileSpacing", "tight", "Padding", "compact");
 
     j = 0;   % Running tile counter (used to attach colorbar to the last tile)
+    fsTick = 8; fsLab = 10; fsCb = 8;   % font sizes of the paper panel (pt)
+    if params.ReportLayout, fsTick = figStyle().axes; fsLab = figStyle().label; fsCb = figStyle().label; end   % report: shared figStyle sizes
 
     % ── Inner loops: one tile per (direction × size × luminance) combination ─
     for d = 1:size(RFuRed, 1)     % Iterate over direction slices
@@ -358,15 +362,15 @@ for u = eNeuron
 
                 % Style y-axis tick labels
                 axi = gca;
-                axi.YAxis.FontSize = 8;
+                axi.YAxis.FontSize = fsTick;   % tick size (8 pt paper, figStyle in the report)
                 axi.YAxis.FontName = 'helvetica';
 
                 % Axis labels (degrees of visual angle)
-                xlabel('Degrees', 'FontSize', 10, 'FontName', 'helvetica')
-                ylabel('Degrees', 'FontSize', 10, 'FontName', 'helvetica')
+                xlabel('Degrees', 'FontSize', fsLab, 'FontName', 'helvetica')
+                ylabel('Degrees', 'FontSize', fsLab, 'FontName', 'helvetica')
 
                 % Style x-axis tick labels
-                axi.XAxis.FontSize = 8;
+                axi.XAxis.FontSize = fsTick;
                 axi.XAxis.FontName = 'helvetica';
 
                 colormap('turbo')   % Perceptually-uniform colour map
@@ -374,9 +378,11 @@ for u = eNeuron
                 % BUG FIX: was uDir(d), uSize(s), uLum(l) – these index the
                 % FULL unfiltered arrays, so the label is wrong whenever a
                 % filter is active.  Use the Selected vectors instead.
+                if ~params.ReportLayout   % report: no text above the map
                 title(sprintf('Dir-%.2f-Size-%.0f-Lum-%.0f', ...
                               DirectionSelected(d), SizesSelected(s), LuminositySelected(l)), ...
                       'FontSize', 4)
+                end
 
                 % ── Apply symmetric degree-based ticks ──────────────────────
                 xticks(tilePix_x);         % Set x tick positions (grid cells, or reduced pixels if smooth)
@@ -389,11 +395,18 @@ for u = eNeuron
                 % Attach colourbar only to the final tile so it doesn't clutter the layout
                 if j == size(RFuRed, 1) * size(RFuRed, 2) * size(RFuRed, 3)
                     c = colorbar;
-                    title(c, 'spk/s', 'FontSize', 8, 'FontName', 'helvetica')
+                    title(c, 'spk/s', 'FontSize', fsCb, 'FontName', 'helvetica')   % colourbar title size (8 pt paper, figStyle in the report)
+                    if params.ReportLayout, c.FontSize = fsTick; end   % report only: colourbar tick size = figStyle axes size (paper panel unchanged)
 
                     % Override colour limits if the caller supplied explicit bounds
                     if ~isempty(params.colorbarLims)
                         clim(params.colorbarLims);
+                    end
+
+                    if params.ReportLayout   % report only: three colourbar ticks (min, mid, max) so the labels do not overlap
+                        cl = c.Limits;   % colourbar limits (spk/s)
+                        c.Ticks = linspace(cl(1), cl(2), 3);   % ticks exactly at min, mid, max (rounding to integers could fall outside the bar)
+                        c.TickLabels = compose('%.3g', round(c.Ticks, 1));   % labels rounded to one decimal (three significant digits at most)
                     end
 
                     colorbarLims = c.Limits;   % Return the final colourbar limits
@@ -428,6 +441,7 @@ for u = eNeuron
         set(figRF, 'Units', 'centimeters');
         set(figRF, 'Position', [2 2 4 4]);   % Compact format for one-row grids
     end
+    if ~isempty(params.FigSizeCm), set(figRF, 'Units', 'centimeters', 'Position', [2 2 params.FigSizeCm]); end   % report: final figure size
 
     % ── Save figure ──────────────────────────────────────────────────────────
     if ~params.noEyeMoves   % Standard (eye-movement) recording mode
